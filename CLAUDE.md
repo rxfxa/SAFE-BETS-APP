@@ -186,7 +186,7 @@ and how the owner wants things done. The nightly run adds a dated line to "Chang
 All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times are America/Los_Angeles.
 - **3:47 AM daily, "Safe Bets: daily data refresh + My Parlay Picks"** (trig_0154hy44mSKH3UCJM4kjvses): game feed, Polymarket, UFC, NBA injury report, grade yesterday (recs.mjs grade), make_picks, snapshot today (recs.mjs snapshot), publish.
 - **7:32 AM daily, "Safe Bets: morning form research"** (trig_01HGBuKM416rUSPocccDMoui): nba_last4 box scores, team form, player form, weekend pattern + 6-season research and crazy-weekend forecast, body_clock.py (Body Clock tab), injury re-check of every picked leg, publish. Done by 8 AM as the owner asked. **Do not change its schedule.**
-- **11:34 PM daily, "Safe Bets: nightly memory + build save"** (trig_01EfBa9zKHBDbwWgywjhNQPV): updates this file, commits and pushes, runs the tests, and makes sure the live app matches the repo.
+- **11:34 PM daily, "Safe Bets: nightly memory + build save"** (trig_01EfBa9zKHBDbwWgywjhNQPV): updates this file, commits and pushes, runs the tests, makes sure the live app matches the repo, and every 2nd day sends the owner's digest.
 - **Sunday 8:17 PM, "Safe Bets: weekly slip grading and report"** (trig_01F9w4ED73EpBHW6db2vSDdf): grades Weekly Plan slips and reports SAFE / COIN FLIP / LOTTO / big slips / POLYMARKET.
 - **Hourly at :55, "FirstMove hourly games refresh"** (trig_011dcsKBB9zytWc2jL2e3jdQ): owns data.json. Not ours to change without the owner's OK.
 
@@ -209,6 +209,11 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
 
 ## The owner's standing preferences
 - **Fast:** keep it quick. Use few agents unless asked; delegate only independent work.
+- **Updates, about once every 2 days** (owner, 2026-12-01: "keep these updates to a minimal once per 2 days"):
+  - The runs themselves stay daily (picks need it). Each scheduled run replies in one line, plus a second line only when something needs the owner (a failed step, test or publish; a picked player out or questionable; an unverified team).
+  - The details go to .work/digest/<date>-picks.md and <date>-research.md (not committed).
+  - The nightly run sends a short 2-day digest when the last one is 2+ days old, then updates the date below.
+  - Last owner digest: 2026-12-01.
 - **Honest numbers:** never "guaranteed", never treat 90% as certain, never claim a loss is "due". Show model estimates as estimates, label small samples, and don't invent stats.
 - **Research for real:** verify with a second source where possible, and say what couldn't be verified.
 - **500,000 runs** for any simulation. Swap legs on parlays.

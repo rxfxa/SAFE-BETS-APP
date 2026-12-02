@@ -259,6 +259,7 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
     - Fixed: each side resolves to one ESPN team, needs a location word and a unique best, and the game must be the event holding both teams. A failed fetch leaves the game ungraded.
     - Now 0 wrong across 4,400+ real events, with or without the true event. 387 of 389 feed finals reproduced (2 MLS shootouts refused).
   - Full suite 49/50: plan.test's SAFE check at 58.0% (known, it reads the live injuries.json). Published v238. Live app = repo.
+  - Owner: "keep these updates to a minimal once per 2 days". The three daily runs' reply steps now give one line, and the nightly run sends a 2-day digest; schedules unchanged.
 - 2026-11-28 (no nightly save ran):
   - 3:47 AM: graded 135 parlays (64 won); Saturday's injury report for 10 teams; picks for Nov 28. stacks.test now pins the slate's own injury report.
   - 7:32 AM: 306 teams' form (294 verified, 30 soft streaks), Jalen Smith's form (verified), injury re-check (no picked player out), Body Clock refreshed. Published v228 and v233.

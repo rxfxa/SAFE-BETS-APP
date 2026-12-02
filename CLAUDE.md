@@ -144,7 +144,7 @@ and how the owner wants things done. The nightly run adds a dated line to "Chang
 - **The parlay builder** has ★ Rec and ⇄ on every leg too (same rules); picking a swap replaces that leg in the slip.
 - **Track record (recs.json, tools/recs.mjs):**
   - The 3:47 AM run grades every saved day (`node tools/recs.mjs grade`): game legs from final scores, NBA player legs from ESPN box scores.
-    - The feed drops finished games after a day or two. A game that has left it is settled on ESPN's final score (tools/espn_scores.mjs): the team names come from data.json's git history; the match needs the league, kickoff within 3 hours and both teams (unique best, not on generic words). Soccer finals after extra time or penalties stay ungraded. Such legs carry `via: 'ESPN'` (tests/espn-scores.test.mjs).
+    - The feed drops finished games after a day or two. A game that has left it is settled on ESPN's final score (tools/espn_scores.mjs). The team names come from data.json's git history. Each side must resolve to one ESPN team: the unique best on the boards, half its distinctive words matched including a location word, or the same abbreviation. The game must be the event holding both teams, kicking off within 3 hours. A failed fetch leaves the game ungraded. Soccer finals after extra time or penalties stay ungraded. Such legs carry `via: 'ESPN'` (tests/espn-scores.test.mjs).
     - An NBA player missing from a final box score (inactive) is void, unless someone in the game shares his last name (then the leg stays pending).
   - It then saves the new day's parlays (`node tools/recs.mjs snapshot`, after make_picks).
   - "How our parlays did" shows on My Parlay Picks (all types) and Fantasy (its own types).
@@ -249,6 +249,11 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
   - Nov 28's My Parlay Picks: 8 of 9 lost. The SGP 5 still waits on 4 college player legs.
   - Picks made for Wed Dec 2: injuries checked for all 20 teams. Data, research scripts, Body Clock (next Monday DAL @ SEA), trends and weekend patterns refreshed.
   - Also: body_clock.py's banned-word check skips names (it flagged QB Drew Lock). The weekly report for Nov 23 was written: nothing tracked, no wallet.
+  - Independent review of the ESPN matching (2 agents):
+    - It found that a missing event could be swapped for a look-alike (77 of 1,281 college events in a stress test).
+    - Fixed: each side resolves to one ESPN team, needs a location word and a unique best, and the game must be the event holding both teams. A failed fetch leaves the game ungraded.
+    - Now 0 wrong across 4,400+ real events, with or without the true event. 387 of 389 feed finals reproduced (2 MLS shootouts refused).
+  - Full suite 49/50: plan.test's SAFE check at 58.0% (known, it reads the live injuries.json). Published v238. Live app = repo.
 - 2026-11-28 (no nightly save ran):
   - 3:47 AM: graded 135 parlays (64 won); Saturday's injury report for 10 teams; picks for Nov 28. stacks.test now pins the slate's own injury report.
   - 7:32 AM: 306 teams' form (294 verified, 30 soft streaks), Jalen Smith's form (verified), injury re-check (no picked player out), Body Clock refreshed. Published v228 and v233.

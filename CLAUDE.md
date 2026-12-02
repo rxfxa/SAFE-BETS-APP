@@ -144,6 +144,8 @@ and how the owner wants things done. The nightly run adds a dated line to "Chang
 - **The parlay builder** has ★ Rec and ⇄ on every leg too (same rules); picking a swap replaces that leg in the slip.
 - **Track record (recs.json, tools/recs.mjs):**
   - The 3:47 AM run grades every saved day (`node tools/recs.mjs grade`): game legs from final scores, NBA player legs from ESPN box scores.
+    - The feed drops finished games after a day or two. A game that has left it is settled on ESPN's final score (tools/espn_scores.mjs): the team names come from data.json's git history; the match needs the league, kickoff within 3 hours and both teams (unique best, not on generic words). Soccer finals after extra time or penalties stay ungraded. Such legs carry `via: 'ESPN'` (tests/espn-scores.test.mjs).
+    - An NBA player missing from a final box score (inactive) is void, unless someone in the game shares his last name (then the leg stays pending).
   - It then saves the new day's parlays (`node tools/recs.mjs snapshot`, after make_picks).
   - "How our parlays did" shows on My Parlay Picks (all types) and Fantasy (its own types).
   - A My Parlay Picks card that misses a leg gets a "Replacement" card of the same kind, from games still to play.
@@ -196,7 +198,7 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
   3. For supporting files that weren't read this session, read them first (action read, paths).
 
 ## Tests
-- `node tests/<name>.test.mjs` (Playwright + Chromium preinstalled). There are 49 suites, all on saved fixtures with a fixed clock, so they don't depend on the live feed.
+- `node tests/<name>.test.mjs` (Playwright + Chromium preinstalled). There are 50 suites, all on saved fixtures with a fixed clock, so they don't depend on the live feed.
 - New features get a test file. Run the whole suite before publishing:
 
   `for t in tests/*.test.mjs; do node $t; done`
@@ -228,18 +230,29 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
 - **pattern.json:** results come only from the CSVs (finished games in data.json carry no pre-match chance), so it lags until football-data.co.uk updates.
 - **Plans:** not switched on yet. The owner still has to create the signing key in Owner tools and send its public key, make the 6 Stripe payment links, and choose a contact. For a Low (fantasy-only) customer, Chat (Mid) and Stat Explorer (High) stay locked in fantasy mode, per the owner's tier choices; confirm whether that is wanted.
 - **Free tier question for the owner:** Games cards show free visitors "Key props · likeliest legs" (the model's 3 likeliest player lines per game, with chance and fair odds), treated as odds like the builder deck. Lock them if the owner counts them as picks (slate.js card(), picksLocked()).
-- **Grading coverage:** tools/recs.mjs grades game legs and NBA player legs only, so slips with NFL / college / NHL / soccer player legs show "Not fully graded" on Past Slips and in Chat until those are graded too (the box scores are already in leg_pairs.py's cache).
+- **Grading coverage:** tools/recs.mjs grades game legs (from the feed, or ESPN once a game has left it) and NBA player legs only, so slips with NFL / college / NHL / soccer player legs (and anytime TDs) show "Not fully graded" on Past Slips and in Chat until those are graded too (the box scores are already in leg_pairs.py's cache).
 - **Pro interface follow-ups:**
   - Highlights images come from ESPN's image servers; the artifact may block them, in which case sport tiles show.
   - season.json lacks full names for a few college teams (ALB, RGV, WES).
   - A traded player shows one row per team.
   - insights.js could share its season index (`__insights.needSeason`) with builder.js; both work without it.
-- **Body Clock:** the Monday game (CAR @ TB) is in the feed since Nov 26 but has no prices yet; its model numbers and parlays appear once the feed prices it (the feed's NFL games carry a win chance only, so total legs stay out). CAR / TB players reach nflplayers.json only once their game is in the feed.
+- **Body Clock:** the next Monday game (DAL @ SEA, Dec 7) is in the feed but not priced yet (ESPN: SEA -6.5, total 51.5); its model numbers and parlays appear once the feed prices it (the feed's NFL games carry a win chance only, so total legs stay out).
+- **Missed runs:** this session's worker was down from Nov 29 to Dec 1, so 10 scheduled runs queued up and fired together on Dec 1 evening (Los Angeles). They were replaced by one catch-up: grading, data, Wednesday's picks, research scripts, the weekly report, one nightly save. Team form research was left to the next 7:32 AM run. No picks were saved for Nov 29 - Dec 1.
+- **Disk:** the session has a fixed disk allowance. Research agents leave large downloads in the scratchpad (27 GB by Nov 28, when a test failed with "no space left on device"). Delete old scratch downloads now and then (`find <scratchpad>/<dir> -type f -size +1M -delete` on folders from earlier days).
 - **Form research:** clubs from leagues ESPN doesn't carry (Hungary, Croatia, Bulgaria...) rest on Polymarket alone, so they stay "partial".
 - **No-NBA days (e.g. Thanksgiving):** make_picks builds the next day's picks, so the daily and morning runs should check that day's NBA teams (injuries, `nba_last4.py <that date>`); the runs' prompts still say "today". When the next run finds picks already made for its own day, it keeps them (same legs all day) unless a picked player is ruled out; asked the owner whether they'd rather rebuild each run.
 - **Keyboard access:** on phones the menu is a closed drawer now, so content comes first. On desktop the sidebar's ~30 items still come before the page: a skip link would fix that.
 
 ## Change log
+- 2026-12-01 catch-up (Los Angeles evening, after the worker outage; the Nov 28 - Nov 30 nightly saves never ran):
+  - Grading: games that left the feed are now settled on ESPN final scores (31 games / 106 legs, each checked against its ESPN event). NBA players missing from a final box score are void (49 legs; Basketball-Reference's inactive lists confirm Davis, Giddey, Herro and Jaquez on Nov 28). 215 parlays graded across 5 days, 95 won.
+  - Nov 28's My Parlay Picks: 8 of 9 lost. The SGP 5 still waits on 4 college player legs.
+  - Picks made for Wed Dec 2: injuries checked for all 20 teams. Data, research scripts, Body Clock (next Monday DAL @ SEA), trends and weekend patterns refreshed.
+  - Also: body_clock.py's banned-word check skips names (it flagged QB Drew Lock). The weekly report for Nov 23 was written: nothing tracked, no wallet.
+- 2026-11-28 (no nightly save ran):
+  - 3:47 AM: graded 135 parlays (64 won); Saturday's injury report for 10 teams; picks for Nov 28. stacks.test now pins the slate's own injury report.
+  - 7:32 AM: 306 teams' form (294 verified, 30 soft streaks), Jalen Smith's form (verified), injury re-check (no picked player out), Body Clock refreshed. Published v228 and v233.
+  - The scratchpad filled the disk (27 GB); old downloads were deleted.
 - 2026-11-27 nightly save: 7 commits, all scheduled runs. 3:47 AM: graded 102 parlays across 4 days (44 won; Thursday's games settled two Friday upset parlays as misses); checked the official Friday injury report for all 22 NBA teams (Cunningham, Jaylen Brown, Wagner, Landale out; no picked player listed); Friday's picks, made Thursday, were kept rather than rebuilt (make_picks was run on the side and targeted the same day); published v213. 7:32 AM: 434 teams' form (404 verified, 34 soft streaks), injury re-check (no changes), Body Clock refreshed; published v217. Nightly suite 48/49: plan.test's SAFE check failed at 59.9% (see Open items: it reads the live injuries.json); nothing to publish (live app = repo).
 - 2026-11-26 nightly save (Thanksgiving, no NBA games): 8 commits, all scheduled runs. 3:47 AM: graded 99 parlays (Nov 25's My Parlay Picks all missed or wait on ungraded NFL player legs); make_picks chose Fri Nov 27 (no NBA today), so Friday's 22 NBA teams' injuries were checked (Nov 25-26 reports) before rebuilding the picks; published v201. 7:32 AM: Friday's NBA last 4, 327 teams' form (288 verified, 23 soft streaks), injury re-check (no picked player listed), Body Clock refreshed (CAR @ TB now in the feed, not yet priced); published v205. Nightly suite: lottos.test caught 2 injuries.json entries with status "out for season" (written by an ad-hoc injury workflow); fixed to "out" (statuses must be out | doubtful | questionable | day-to-day | probable), suite 49/49, injuries.json republished.
 - 2026-11-25 nightly save (Los Angeles date; the 3:47 AM run, the Body Clock tab and the 7:32 AM run): 16 commits. Daily refresh v185 (Nov 24 picks 5 won / 15 lost / 29 pending). Body Clock tab built from the owner's reel, reviewed twice (~60 fixes), published v189. Morning research v190: 246 teams (207 verified), 1,004 players, all 18 NBA teams' injuries re-checked (no picked player listed), Body Clock refreshed. Nightly suite: plans.test failed once because it read the live trends.json (this morning's refresh dropped the Nov 24 leans); it now pins tests/fixtures/trends-2026-11-24.json, and all 49 pass. Live app = repo (data.json excepted).

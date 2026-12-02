@@ -117,7 +117,14 @@ try {
       for (const side of box.boxscore.players || []) { const st = side.statistics[0], lab = st.labels || st.names || [];
         for (const a of st.athletes) if (nk(a.athlete.displayName) === nk(L.player.name)) { if (a.didNotPlay || !a.stats || !a.stats.length) dnp = true; else line = { pts: +a.stats[lab.indexOf('PTS')], reb: +a.stats[lab.indexOf('REB')], ast: +a.stats[lab.indexOf('AST')] }; } }
       if (dnp) { L.res = 'void'; L.actual = 'did not play'; continue; }
-      if (!line) continue;
+      if (!line) {
+        // not in the box score at all (inactive): void, as a player who didn't play. Only when both teams' boxes are there and
+        // nobody in the game shares his last name, so a spelling difference stays pending instead.
+        const last = nk(L.player.name).split(' ').filter(w => !/^(jr|sr|ii|iii|iv|v)$/.test(w)).pop();
+        const all = (box.boxscore.players || []).flatMap(side => ((side.statistics && side.statistics[0] && side.statistics[0].athletes) || []).map(a => nk(a.athlete && a.athlete.displayName)));
+        if ((box.boxscore.players || []).length === 2 && all.length >= 16 && last && !all.some(n => n.split(' ').includes(last))) { L.res = 'void'; L.actual = 'did not play (not in the box score)'; }
+        continue;
+      }
       const v = line[L.player.stat]; if (!Number.isFinite(v)) continue;
       L.res = L.player.under ? v < L.player.thr : v >= L.player.thr; L.actual = `${v} ${L.player.stat}`;
     }

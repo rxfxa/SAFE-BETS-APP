@@ -51,6 +51,42 @@ try {
   ohio.competitions = [{ ...ohio.competitions[0], competitors: ohio.competitions[0].competitors.map(x => x.homeAway === 'home' ? { ...x, score: '7', team: { abbreviation: 'M-OH', displayName: 'Miami (OH) RedHawks', shortDisplayName: 'Miami OH', location: 'Miami (OH)', name: 'RedHawks' } } : x) }];
   const mia2 = fin(G('ncaaf-MIA-BC-2026-11-28', 'ncaaf', 'College Football', '2026-11-28T17:00:00Z', ['MIA', 'Miami (FL) Hurricanes'], ['BC', 'Boston College Eagles']), [ohio, ...cfb]);
   check('college: a Miami (OH) RedHawks game against the same opponent at the same time scores lower and is not taken', mia2 && mia2.h === 45, JSON.stringify(mia2));
+  // the game's own event missing (a failed fetch, a moved game): a look-alike game must not be taken (review, 2026-12-01)
+  const gaso = G('ncaaf-GASO-LT-2026-11-28', 'ncaaf', 'College Football', '2026-11-28T17:00:00Z', ['GASO', 'Georgia Southern Eagles'], ['LT', 'Louisiana Tech Bulldogs']);
+  const g1 = fin(gaso, cfb);
+  check('college: Georgia Southern v Louisiana Tech is found on its own event (41-3)', g1 && g1.h === 41 && g1.a === 3, JSON.stringify(g1));
+  const noOwn = cfb.filter(e => !/Georgia Southern/.test(e.name));
+  check('college: with that event missing, "Louisiana Ragin\' Cajuns at Georgia State Panthers" (one shared word a side) is not taken', matchEvent(gaso, noOwn) === null);
+  // NFL: shared words like "New" never carry a match
+  const T = (abbr, displayName, location, name) => ({ abbreviation: abbr, displayName, shortDisplayName: name, location, name });
+  const EV = (id, date, h, a, hs, as, st = 'STATUS_FINAL', detail = 'Final') => ({ id, date, name: `${a.displayName} at ${h.displayName}`, competitions: [{ status: { type: { name: st, completed: true, detail } },
+    competitors: [{ homeAway: 'home', score: String(hs), team: h }, { homeAway: 'away', score: String(as), team: a }] }] });
+  const nyg = T('NYG', 'New York Giants', 'New York', 'Giants'), no = T('NO', 'New Orleans Saints', 'New Orleans', 'Saints'), nyj = T('NYJ', 'New York Jets', 'New York', 'Jets'), ne = T('NE', 'New England Patriots', 'New England', 'Patriots');
+  const patsJets = G('nfl-NYJ-NE-2026-10-18', 'nfl', 'NFL', '2026-10-18T17:00:00Z', ['NYJ', 'New York Jets'], ['NE', 'New England Patriots']);
+  check('NFL: Patriots at Jets is not graded on Saints at Giants when its own event is missing', matchEvent(patsJets, [EV('1', '2026-10-18T17:00Z', nyg, no, 20, 17)]) === null);
+  const pj = fin(patsJets, [EV('1', '2026-10-18T17:00Z', nyg, no, 20, 17), EV('2', '2026-10-18T17:00Z', nyj, ne, 13, 27)]);
+  check('NFL: with both games on the board, the right one is found (13-27)', pj && pj.h === 13 && pj.a === 27, JSON.stringify(pj));
+  // a shared nickname alone never carries a side (review stress test, 2026-10-10)
+  const duke = T('DUKE', 'Duke Blue Devils', 'Duke', 'Blue Devils'), gt = T('GT', 'Georgia Tech Yellow Jackets', 'Georgia Tech', 'Yellow Jackets');
+  const ccsu = T('CCSU', 'Central Connecticut Blue Devils', 'Central Connecticut', 'Blue Devils'), aic = T('AIC', 'American International Yellow Jackets', 'American International', 'Yellow Jackets');
+  const dukeGt = G('ncaaf-GT-DUKE-2026-10-10', 'ncaaf', 'College Football', '2026-10-10T19:30:00Z', ['GT', 'Georgia Tech Yellow Jackets'], ['DUKE', 'Duke Blue Devils']);
+  check('college: Duke at Georgia Tech is not graded on American International at Central Connecticut (same two nicknames)', matchEvent(dukeGt, [EV('x', '2026-10-10T17:00Z', ccsu, aic, 51, 14)]) === null);
+  const dg = fin(dukeGt, [EV('x', '2026-10-10T17:00Z', ccsu, aic, 51, 14), EV('y', '2026-10-10T19:30Z', gt, duke, 28, 25)]);
+  check('…and finds its own game when it is on the board (28-25)', dg && dg.h === 28 && dg.a === 25, JSON.stringify(dg));
+  check('a school name inside ESPN\'s location word still matches (University at Albany / UAlbany)', sideScore({ abbr: 'ALBY', name: 'University at Albany Great Danes' }, T('ALB', 'UAlbany Great Danes', 'UAlbany', 'Great Danes')).strong);
+  // abbreviations collide across clubs: the feed's MUN is Manchester United, ESPN's MUN is Bayern
+  const spo = T('SPO', 'Sporting CP', 'Sporting CP', 'Sporting CP'), mun = T('MAN', 'Manchester United', 'Manchester United', 'Manchester United'), lil = T('LILL', 'Lille', 'Lille', 'Lille'), bay = T('MUN', 'Bayern Munich', 'Bayern Munich', 'Bayern Munich');
+  const spoMun = G('soccer-SPO-MUN-2026-11-25', 'soccer', 'Champions League', '2026-11-25T20:00:00Z', ['SPO', 'Sporting Lisbon'], ['MUN', 'Manchester United']);
+  const sm = fin(spoMun, [EV('a', '2026-11-25T20:00Z', lil, bay, 1, 2, 'STATUS_FULL_TIME', 'FT'), EV('b', '2026-11-25T20:00Z', spo, mun, 1, 1, 'STATUS_FULL_TIME', 'FT')]);
+  check('Champions League: the feed\'s MUN (Manchester United) is ESPN\'s Manchester United, not ESPN\'s MUN (Bayern)', sm && sm.h === 1 && sm.a === 1, JSON.stringify(sm));
+  check('…and with that event missing, Lille v Bayern is not taken', matchEvent(spoMun, [EV('a', '2026-11-25T20:00Z', lil, bay, 1, 2, 'STATUS_FULL_TIME', 'FT')]) === null);
+  // a soccer final after extra time stays ungraded (markets settle on 90 minutes)
+  const aet = fin(mans, [{ ...fra.find(e => /Le Mans/.test(e.name)), competitions: [{ ...fra.find(e => /Le Mans/.test(e.name)).competitions[0], status: { type: { name: 'STATUS_FINAL_AET', completed: true, detail: 'AET' } } }] }]);
+  check('soccer: a final after extra time (STATUS_FINAL_AET) is not used', aet === null);
+  // a board that couldn't be fetched leaves its games ungraded
+  const out2 = await espnFinals([mans], async u => null);
+  check('a failed scoreboard fetch leaves the game ungraded', Object.keys(out2).length === 0);
+  check('prefixes: "Bayer" is not "Bayern", "South" is not "Southern"; "Hamburger" is "Hamburg"', !sideScore({ abbr: 'B04', name: 'Bayer' }, bay).strong && !sideScore({ abbr: 'X', name: 'South Dakota State' }, T('SEMO', 'Southeast Missouri State Redhawks', 'Southeast Missouri State', 'Redhawks')).strong && sideScore({ abbr: 'HSV', name: 'Hamburger SV' }, T('HAM', 'Hamburg SV', 'Hamburg SV', 'Hamburg SV')).strong);
   check('sideScore: an equal abbreviation alone is a strong match', sideScore({ abbr: 'PSG', name: 'Paris SG' }, { abbreviation: 'PSG', displayName: 'Paris Saint-Germain' }).strong);
   // which scoreboards are asked
   const u1 = boardUrls(miaG), u2 = boardUrls(mans), u3 = boardUrls(G('x', 'soccer', 'Copa Something', '2026-11-28T19:45:00Z', ['A', 'A'], ['B', 'B']));

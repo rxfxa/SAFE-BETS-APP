@@ -1395,7 +1395,8 @@ BANNED = re.compile(r'\b(lock|locks|guarantee|guaranteed|due)\b', re.I)
 
 def check_words(obj, path=''):
     if isinstance(obj, str):
-        if BANNED.search(obj):
+        # people's and teams' names are not wording (Seattle's quarterback is Drew Lock)
+        if BANNED.search(obj) and not re.search(r'\.(name|player|team|teamName|qb)$', path):
             warn(f'banned word in {path}: {obj[:80]}')
     elif isinstance(obj, dict):
         for k, v in obj.items():

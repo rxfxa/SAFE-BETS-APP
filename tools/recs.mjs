@@ -1,7 +1,9 @@
 // Track record of every parlay the app recommends.
 //   node tools/recs.mjs snapshot   save today's parlays (My Parlay Picks, Fantasy, NBA Props tickets, stacks, upsets, patterns)
 //   node tools/recs.mjs grade      grade every saved day not fully graded yet: game legs from final scores (the app's own
-//                                  settle rules on data.json), NBA player legs from ESPN box scores (site.api.espn.com)
+//                                  settle rules on data.json; a game that has left the feed, e.g. after a skipped run, is
+//                                  settled on ESPN's final score, see tools/espn_scores.mjs, and its legs say via: 'ESPN'),
+//                                  NBA player legs from ESPN box scores (site.api.espn.com)
 // Writes recs.json: {updated, days:[{day, made, parlays:[{id, tab, title, p, result, legs:[{gid,key,label,p,sport,home,away,
 // start, player?, res, actual}]}]}]} (last 30 days kept). Run snapshot after make_picks in the 3:47 AM run, grade before it.
 import http from 'node:http';
@@ -11,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
+import { execFileSync } from 'node:child_process';
+import { espnFinals } from './espn_scores.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MODE = process.argv[2] || 'snapshot', OUT = path.join(ROOT, 'recs.json');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
@@ -69,12 +73,37 @@ try {
     const games = await page.evaluate(legs => legs.map(L => { const g = SB.gameById(L.gid); if (!g || !SB.isFinal(g) || /^[PU]:/.test(L.key)) return null; const r = SB.evalMarket(g, L.key, g.score.home, g.score.away); return r == null ? null : { res: r, actual: `${g.home.abbr} ${g.score.home}-${g.score.away} ${g.away.abbr}` }; }),
       todo.flatMap(d => d.parlays.flatMap(P => P.legs)));
     let k = 0; for (const d of todo) for (const P of d.parlays) for (const L of P.legs) { const r = games[k++]; if (r && L.res == null) { L.res = r.res; L.actual = r.actual; } }
+    // curl, not fetch: Node's fetch ignores the HTTPS proxy this environment's network goes through
+    const getJ = async u => { for (let i = 0; i < 3; i++) { try { return JSON.parse(execFileSync('curl', ['-s', '-m', '30', u], { maxBuffer: 64 << 20 }).toString()); } catch (e) {} await new Promise(r => setTimeout(r, 1500)); } return null; };
+    // games that left the feed before they were graded (the feed drops finished games after a day or two, so a skipped run
+    // would leave them pending for good): ESPN's final score, settled with the page's own rules on a stub of the game
+    const allLegs = todo.flatMap(d => d.parlays.flatMap(P => P.legs));
+    const goneIds = [...new Set((await page.evaluate(legs => legs.map(L => {
+      if (L.res != null || !L.sport || !L.home || !L.away || !L.start || Date.parse(L.start) > Date.now() - 4 * 3600e3) return null;
+      const g = SB.gameById(L.gid); if (g && SB.isFinal(g)) return null;
+      const st = { id: L.gid, sport: L.sport, comp: L.comp || '', start: L.start, home: { abbr: L.home, name: L.home }, away: { abbr: L.away, name: L.away }, status: 'closed' };
+      return SB.evalMarket(st, L.key, 1, 0) != null || SB.evalMarket(st, L.key, 0, 0) != null ? L.gid : null;  // settles on a score alone
+    }), allLegs)).filter(Boolean))];
+    if (goneIds.length) {
+      const known = await page.evaluate(ids => { const o = {}; for (const id of ids) { const g = SB.gameById(id); if (g) o[id] = { id, sport: g.sport, comp: g.comp, start: g.start, home: { abbr: g.home.abbr, name: g.home.name }, away: { abbr: g.away.abbr, name: g.away.name } }; } return o; }, goneIds);
+      // full team names: from data.json as the earlier runs committed it (newest first)
+      const missing = () => goneIds.filter(id => !known[id]);
+      if (missing().length) {
+        let hs = []; try { hs = execFileSync('git', ['log', '--format=%h', '-n', '150', '--', 'data.json'], { cwd: ROOT }).toString().split('\n').filter(Boolean); } catch (e) {}
+        for (const h of hs) { if (!missing().length) break; let d = null; try { d = JSON.parse(execFileSync('git', ['show', `${h}:data.json`], { cwd: ROOT, maxBuffer: 64 << 20 }).toString()); } catch (e) { continue; }
+          for (const g of (d && d.games) || []) if (goneIds.includes(g.id) && !known[g.id] && g.home && g.away) known[g.id] = { id: g.id, sport: g.sport, comp: g.comp, start: g.start, home: { abbr: g.home.abbr, name: g.home.name }, away: { abbr: g.away.abbr, name: g.away.name } }; }
+      }
+      const finals = await espnFinals(Object.values(known), getJ);
+      const got = await page.evaluate(({ legs, finals }) => legs.map(L => { const f = finals[L.gid]; if (!f || L.res != null) return null;
+        const st = { id: L.gid, sport: L.sport, comp: L.comp || '', start: L.start, home: { abbr: L.home, name: L.home }, away: { abbr: L.away, name: L.away }, status: 'closed' };
+        const r = SB.evalMarket(st, L.key, f.h, f.a); return r == null ? null : { res: r, actual: `${L.home} ${f.h}-${f.a} ${L.away}` }; }), { legs: allLegs, finals });
+      let n = 0; allLegs.forEach((L, i) => { const r = got[i]; if (r && L.res == null) { L.res = r.res; L.actual = r.actual; L.via = 'ESPN'; n++; } });
+      const left = goneIds.filter(id => !finals[id]);
+      console.log(`games that left the feed: ${goneIds.length}; ESPN final scores for ${Object.keys(finals).length} (${n} legs settled)` + (left.length ? `; still ungraded: ${left.join(', ')}` : ''));
+    }
     // NBA box scores: one scoreboard per US date, one summary per game
     const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba', FIX = { NY: 'NYK', GS: 'GSW', SA: 'SAS', NO: 'NOP', UTAH: 'UTA', WSH: 'WAS' }, ours = a => FIX[a] || a;
     const nk = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-    // curl, not fetch: Node's fetch ignores the HTTPS proxy this environment's network goes through
-    const { execFileSync } = await import('node:child_process');
-    const getJ = async u => { for (let i = 0; i < 3; i++) { try { return JSON.parse(execFileSync('curl', ['-s', '-m', '30', u], { maxBuffer: 64 << 20 }).toString()); } catch (e) {} await new Promise(r => setTimeout(r, 1500)); } return null; };
     const boards = new Map(), boxes = new Map();
     for (const d of todo) for (const P of d.parlays) for (const L of P.legs) {
       if (!L.player || L.res != null || L.sport !== 'nba' || !L.start || Date.parse(L.start) > Date.now() - 4 * 3600e3) continue;

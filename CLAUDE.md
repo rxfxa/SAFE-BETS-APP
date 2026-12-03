@@ -249,6 +249,10 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
 - **Keyboard access:** on phones the menu is a closed drawer now, so content comes first. On desktop the sidebar's ~30 items still come before the page: a skip link would fix that.
 
 ## Change log
+- 2026-12-02 nightly save: 7 commits, the scheduled runs.
+  - 3:47 AM: graded 221 parlays across 6 days (95 won). Wednesday's picks, made the evening before, were kept: the injury re-check of all 20 teams found no picked player out (Murphy probable). Published v244.
+  - 7:32 AM: 132 teams' form (131 verified; form.json 156 teams, 8 soft streaks). Duncan Robinson (SGP leg) researched: back from a quad strain, 21 minutes on Monday. Injury re-check: Edey moved from out to day-to-day; Embiid / LeBron "doubtful (unofficial)" on a back-to-back. Body Clock: DAL @ SEA, not priced yet. Published v249.
+  - Run replies were one line; details are in .work/digest/2026-12-02-*.md for the 2-day digest.
 - 2026-12-01 catch-up (Los Angeles evening, after the worker outage; the Nov 28 - Nov 30 nightly saves never ran):
   - Grading: games that left the feed are now settled on ESPN final scores (31 games / 106 legs, each checked against its ESPN event). NBA players missing from a final box score are void (49 legs; Basketball-Reference's inactive lists confirm Davis, Giddey, Herro and Jaquez on Nov 28). 215 parlays graded across 5 days, 95 won.
   - Nov 28's My Parlay Picks: 8 of 9 lost. The SGP 5 still waits on 4 college player legs.

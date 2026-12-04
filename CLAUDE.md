@@ -217,12 +217,12 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
 - Most other stats sites are blocked, so prefer these. site.web.api.espn.com is not allowed.
 
 ## The owner's standing preferences
-- **Fast:** keep it quick. Use few agents unless asked; delegate only independent work.
+- **Fast:** keep it quick. Use few agents unless asked; delegate only independent work. (2026-12-04, owner: "Why so many agents get it done": no review rounds with many agents unless asked; test, fix, publish.)
 - **Updates, about once every 2 days** (owner, 2026-12-01: "keep these updates to a minimal once per 2 days"):
   - The runs themselves stay daily (picks need it). Each scheduled run replies in one line, plus a second line only when something needs the owner (a failed step, test or publish; a picked player out or questionable; an unverified team).
   - The details go to .work/digest/<date>-picks.md and <date>-research.md (not committed).
   - The nightly run sends a short 2-day digest when the last one is 2+ days old, then updates the date below.
-  - Last owner digest: 2026-12-03.
+  - Last owner digest: 2026-12-04.
 - **Honest numbers:** never "guaranteed", never treat 90% as certain, never claim a loss is "due". Show model estimates as estimates, label small samples, and don't invent stats.
 - **Research for real:** verify with a second source where possible, and say what couldn't be verified.
 - **500,000 runs** for any simulation. Swap legs on parlays.

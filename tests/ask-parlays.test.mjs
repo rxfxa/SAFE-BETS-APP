@@ -39,6 +39,12 @@ try {
   check('built by the engine, no AI, said so', /app's own engine/.test(A.note), A.note);
   check('the parlay build downloads no data files (not season.json)', !seen.length, seen.join(','));
   check('no "couldn\'t match" reply', !/couldn't match/.test(A.text));
+  // the 5 cards come back after a reload (saved answers keep up to 6 cards), with no season.json download
+  seen.length = 0;
+  await page.reload(); await page.waitForFunction(() => window.SB && SB.firstRender && document.querySelector('.ask-a')); await page.waitForTimeout(500);
+  const R1 = await page.evaluate(() => { const m = __ask.state.msgs.filter(x => x.role === 'assistant')[0], el = document.querySelector('.ask-a'); return { cards: m.cards.length, drawn: el.querySelectorAll('.ask-tc').length }; });
+  check('after a reload the answer still has its 5 parlay cards', R1.cards === 5 && R1.drawn === 5, JSON.stringify(R1));
+  check('reopening Chat with only parlay answers saved downloads no season.json', !seen.includes('season.json'), seen.join(','));
 
   // 2. other wordings
   await askQ(page, 'give me two safe 4-leg nba parlays');
@@ -52,16 +58,49 @@ try {
   A = await lastA(page);
   check('"a few parlays" builds 3', A.cards.length === 3, JSON.stringify(A.cards.map(c => c.title)));
 
-  // 3. a reloaded page with only parlay answers saved doesn't download season.json either
-  seen.length = 0;
-  await page.reload(); await page.waitForFunction(() => window.SB && SB.firstRender); await page.waitForTimeout(500);
-  check('reopening Chat with only parlay answers saved downloads no season.json', await page.evaluate(() => __ask.state.msgs.length >= 8) && !seen.includes('season.json'), seen.join(','));
+  // 3. conditions the builder reads, and honest notes for what it can't do
+  const dayOf = gid => page.evaluate(id => SB.engine.dayOf(SB.startMs(SB.gameById(id))), gid);
+  await askQ(page, 'build me a same game parlay');
+  A = await lastA(page);
+  check('"same game parlay": one card, every leg from one game', A.cards.length === 1 && A.cards[0].legs.length >= 2 && new Set(A.cards[0].legs.map(l => l.gid)).size === 1 && /Same game parlay/.test(A.cards[0].title), JSON.stringify(A.cards));
+  await askQ(page, 'make me 2 sgps');
+  A = await lastA(page);
+  check('"2 sgps": two same game parlays on different games', A.cards.length === 2 && A.cards.every(c => new Set(c.legs.map(l => l.gid)).size === 1) && A.cards[0].legs[0].gid !== A.cards[1].legs[0].gid, JSON.stringify(A.cards.map(c => c.title)));
+  await askQ(page, 'Build me 3 parlays, one NBA, one NFL, one soccer');
+  A = await lastA(page);
+  check('"one NBA, one NFL, one soccer": each card is one sport, and a sport that can\'t be built is said', A.cards.every(c => new Set(c.legs.map(l => l.sport)).size === 1) &&
+    A.cards.some(c => c.legs[0].sport === 'nba') && A.cards.some(c => c.legs[0].sport === 'soccer') && (A.cards.length === 3 || /No NFL parlay could be built/.test(A.text)), JSON.stringify([A.cards.map(c => c.legs.map(l => l.sport)), A.text.slice(-200)]));
+  await askQ(page, 'build me nba and nfl props parlays');
+  A = await lastA(page);
+  check('"nba and nfl props parlays": legs from those two sports only', A.cards.length >= 1 && A.cards.every(c => c.legs.every(l => l.sport === 'nba' || l.sport === 'nfl')), JSON.stringify(A.cards.map(c => c.legs.map(l => l.sport))));
+  await askQ(page, 'build me a parlay without props');
+  A = await lastA(page);
+  check('"without props": no player legs', A.cards.length === 1 && A.cards[0].legs.every(l => !l.prop), JSON.stringify(A.cards[0] && A.cards[0].legs.map(l => l.label)));
+  await askQ(page, 'build me a parlay for tomorrow');
+  A = await lastA(page);
+  const days = await Promise.all(A.cards.flatMap(c => c.legs.map(l => dayOf(l.gid))));
+  check('"for tomorrow": every leg plays tomorrow', A.cards.length === 1 && days.every(d => d === '2026-11-24'), JSON.stringify(days));
+  await askQ(page, 'build me 3 solid soccer parlays with player props too');
+  A = await lastA(page);
+  check('props asked where none qualify: the answer says so, never claims a prop', A.cards.every(c => c.legs.every(l => !l.prop)) && /No player prop cleared the bar/.test(A.text) && !/a player prop in each|has a player prop, as asked/.test(A.text), A.text.slice(-260));
+  await askQ(page, 'build me a 3 leg parlay paying +300');
+  A = await lastA(page);
+  check('a payout asked for: the answer says the builder does not aim at it', /doesn't aim at a payout like \+300/.test(A.text), A.text.slice(-200));
+  await askQ(page, 'build me a parlay with Arsenal');
+  A = await lastA(page);
+  check('"with Arsenal": a leg from the Arsenal game', A.cards.length === 1 && A.cards[0].legs.some(l => /ARS/.test(l.gid)), JSON.stringify(A.cards[0] && A.cards[0].legs.map(l => l.gid)));
+  await askQ(page, 'build me a parlay with the Chiefs');
+  A = await lastA(page);
+  check('a team with no game on the slate is named as not used, never silently dropped', /Not used by the builder: "chiefs"|No open game for/.test(A.text), A.text.slice(-260));
+  await askQ(page, 'how do parlays work?');
+  A = await lastA(page);
+  check('"how do parlays work?" builds nothing', !A.cards.length, JSON.stringify(A.cards.length));
 
-  // 4. Chat answers that need box scores still load season.json (once)
-  seen.length = 0;
-  const pl = await page.evaluate(() => { const p = SB.DATA.players.find(x => x.sport === 'nba' && x.stat === 'pts'); return p && p.name; });
+  // 4. Chat answers that need box scores still load season.json, once per visit (here the first was "how do parlays work?")
+  const pl = await page.evaluate(() => { const p = SB.DATA.players.find(x => x.stat === 'pts' && (SB.gameById(x.gid) || {}).sport === 'nba'); return p && p.name; });
   await askQ(page, `How has ${pl} played this season?`);
-  check('a season question downloads season.json once', seen.filter(f => f === 'season.json').length === 1, pl + ': ' + seen.join(','));
+  A = await lastA(page);
+  check('a season question has season.json, downloaded once since the page opened', seen.filter(f => f === 'season.json').length === 1 && !/couldn't match/.test(A.text), pl + ': ' + seen.join(','));
 
   // 5. a feed refresh re-reads only the games feed (the other files at most hourly)
   seen.length = 0;
@@ -84,6 +123,13 @@ try {
   check('a question about a parlay still goes to Claude', (await page.evaluate(() => window.__calls)) === 1);
   await askQ(page, 'build me a parlay of underdogs');
   check('a build with conditions the engine does not read goes to Claude', (await page.evaluate(() => window.__calls)) === 2);
+  await askQ(page, 'build me a same game parlay for tomorrow');
+  A = await lastA(page);
+  check('a same game parlay for tomorrow runs on the engine (it reads both)', (await page.evaluate(() => window.__calls)) === 2 && A.cards.length === 1, JSON.stringify(A.cards.length));
+  for (const q of ['build me a parlay with the Chiefs', 'build me a 3 leg parlay paying +300', 'build me a parlay without props', 'build me a parlay with Arsenal', 'build me a touchdown parlay']) {
+    const c0 = await page.evaluate(() => window.__calls); await askQ(page, q);
+    check(`"${q}" goes to Claude`, (await page.evaluate(() => window.__calls)) === c0 + 1);
+  }
   check('no page errors', !errors.length, errors.join(' | '));
 } catch (e) { check('test run', false, e.stack || String(e)); }
 await done(browser);

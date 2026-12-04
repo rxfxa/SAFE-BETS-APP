@@ -1544,7 +1544,7 @@ const sportIco=sp=>TAB_ICON[sp]?`<svg class="spi" viewBox="0 0 24 24" aria-hidde
 // opt: {n, sports, minP, target, propsOnly, perPlayer, perGame, seed}
 function ticketPool(o,hours){
   const pool=[];const lim=now()+hours*3600e3;
-  for(const pl of (DATA.players||[])){const g=gameById(pl.gid);if(!g||!openG(g)||startMs(g)>lim||!o.sports.includes(g.sport)||pl.status!=='active'||(o.gids&&!o.gids.includes(g.id)))continue;
+  if(!o.noProps)for(const pl of (DATA.players||[])){const g=gameById(pl.gid);if(!g||!openG(g)||startMs(g)>lim||!o.sports.includes(g.sport)||pl.status!=='active'||(o.gids&&!o.gids.includes(g.id)))continue;
     const legs=playerLegs(pl).filter(x=>x.p>=o.minP);if(!legs.length)continue;
     // floor mode: safest line that still clears minP is the highest number with p>=minP; yield mode: line closest to target
     const L=o.target?legs.reduce((b,x)=>Math.abs(x.p-o.target)<Math.abs(b.p-o.target)?x:b):legs.sort((a,b)=>a.p-b.p)[0];

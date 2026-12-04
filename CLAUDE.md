@@ -213,7 +213,7 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
   - The runs themselves stay daily (picks need it). Each scheduled run replies in one line, plus a second line only when something needs the owner (a failed step, test or publish; a picked player out or questionable; an unverified team).
   - The details go to .work/digest/<date>-picks.md and <date>-research.md (not committed).
   - The nightly run sends a short 2-day digest when the last one is 2+ days old, then updates the date below.
-  - Last owner digest: 2026-12-01.
+  - Last owner digest: 2026-12-03.
 - **Honest numbers:** never "guaranteed", never treat 90% as certain, never claim a loss is "due". Show model estimates as estimates, label small samples, and don't invent stats.
 - **Research for real:** verify with a second source where possible, and say what couldn't be verified.
 - **500,000 runs** for any simulation. Swap legs on parlays.
@@ -245,10 +245,14 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
 - **Missed runs:** this session's worker was down from Nov 29 to Dec 1, so 10 scheduled runs queued up and fired together on Dec 1 evening (Los Angeles). They were replaced by one catch-up: grading, data, Wednesday's picks, research scripts, the weekly report, one nightly save. Team form research was left to the next 7:32 AM run. No picks were saved for Nov 29 - Dec 1.
 - **Disk:** the session has a fixed disk allowance. Research agents leave large downloads in the scratchpad (27 GB by Nov 28, when a test failed with "no space left on device"). Delete old scratch downloads now and then (`find <scratchpad>/<dir> -type f -size +1M -delete` on folders from earlier days).
 - **Form research:** clubs from leagues ESPN doesn't carry (Hungary, Croatia, Bulgaria...) rest on Polymarket alone, so they stay "partial".
-- **No-NBA days (e.g. Thanksgiving):** make_picks builds the next day's picks, so the daily and morning runs should check that day's NBA teams (injuries, `nba_last4.py <that date>`); the runs' prompts still say "today". When the next run finds picks already made for its own day, it keeps them (same legs all day) unless a picked player is ruled out; asked the owner whether they'd rather rebuild each run.
+- **No-NBA or thin days (Thanksgiving; Thu Dec 3 with 3 NBA games):** make_picks builds the next day's picks (mpChoose: tomorrow when today can't fill the cards and scores lower), so the daily and morning runs should check that day's picked NBA teams' injuries. Run `nba_last4.py` for both days and merge the teams into nbalast4.json: the Fantasy stacks use today's games, the picks tomorrow's (one day only left Thursday's stacks with "last games not found" on Dec 3). The runs' prompts still say "today". When the next run finds picks already made for its own day, it keeps them (same legs all day) unless a picked player is ruled out; asked the owner whether they'd rather rebuild each run.
 - **Keyboard access:** on phones the menu is a closed drawer now, so content comes first. On desktop the sidebar's ~30 items still come before the page: a skip link would fix that.
 
 ## Change log
+- 2026-12-03 nightly save: 9 commits, the scheduled runs.
+  - 3:47 AM: graded 249 parlays across 6 days (106 won). Wednesday's My Parlay Picks: 1 of 9 won (the SGP 5). The page picked Friday Dec 4 (Thursday's 3 NBA games and 2 soccer games couldn't fill the cards); Thursday's 6 teams' injuries were checked. Published v262.
+  - 7:32 AM: 112 teams' form (109 verified; form.json 196 teams, 11 soft streaks). Ja Morant researched (back from a hamstring strain). Friday's 4 picked NBA teams' injuries re-checked (no picked player listed). nbalast4.json covers both days' teams. Published v268.
+  - The first 2-day digest went to the owner.
 - 2026-12-02 nightly save: 7 commits, the scheduled runs.
   - 3:47 AM: graded 221 parlays across 6 days (95 won). Wednesday's picks, made the evening before, were kept: the injury re-check of all 20 teams found no picked player out (Murphy probable). Published v244.
   - 7:32 AM: 132 teams' form (131 verified; form.json 156 teams, 8 soft streaks). Duncan Robinson (SGP leg) researched: back from a quad strain, 21 minutes on Monday. Injury re-check: Edey moved from out to day-to-day; Embiid / LeBron "doubtful (unofficial)" on a back-to-back. Body Clock: DAL @ SEA, not priced yet. Published v249.

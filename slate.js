@@ -88,7 +88,7 @@
   function needTrends() {
     if (TR_ST !== 'idle') return;
     TR_ST = 'loading';
-    fetch('trends.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null)
+    (SB.json ? SB.json('trends.json') : fetch('trends.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null))).catch(() => null)
       .then(d => { if (d && Array.isArray(d.teams)) TR = d; TRIDX = null; TR_ST = 'done'; if (SB.tab === KEY) SB.render(); });  // a failed re-read keeps the last good copy
   }
   function trendIdx() {

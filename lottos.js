@@ -64,7 +64,7 @@ const activeTab = () => { const el = document.querySelector('#tabs [aria-current
 // ---------------- data ----------------
 let INJ = null, ROLES = null, FB = null, LOAD = 'idle', loadedFor = null;
 let MODELS = new Map();
-async function getJSON(u) { try { const r = await fetch(u, { cache: 'no-cache' }); if (!r.ok) return null; const j = await r.json(); return j && typeof j === 'object' ? j : null; } catch (e) { return null; } }
+async function getJSON(u) { try { const j = SB.json ? await SB.json(u) : await fetch(u, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)); return j && typeof j === 'object' ? j : null; } catch (e) { return null; } }  // the app's shared copy
 async function load(force) {
   const stamp = SB.DATA && SB.DATA.updated;
   if (!force && (LOAD === 'loading' || (LOAD === 'done' && loadedFor === stamp))) return;

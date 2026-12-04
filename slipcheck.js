@@ -555,7 +555,7 @@ function editor() {
 const SIM_RUNS = 500000, MARGIN_SPORTS = new Set(['nba', 'nfl', 'ncaaf']);
 const PSTAT = { passing_yards: 'passing_yards', rushing_yards: 'rushing_yards', receiving_yards: 'receiving_yards', anytime_td: 'anytime_td' };
 let PS = null;  // playerstats.json: per-game averages and each team's defence (see the file's note)
-fetch('playerstats.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null).then(d => { PS = d; });
+fetch('playerstats.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null).then(d => { PS = d; });
 // A player leg's model: his average, scaled by the opponent's defence against that stat (league average = 1) and by the game's total
 // in each run. Returns null when the player or the stat isn't in the file.
 function playerModel(r) {

@@ -37,7 +37,7 @@ const W = { out: 0, doubtful: .25, questionable: .7, 'day-to-day': .92, probable
 let FT = null, INJ = new Map(), LOAD = 'loading', loading = null;
 const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\b(jr|sr|ii|iii|iv)\b\.?/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const slug = s => norm(s).replace(/ /g, '-');
-const getJSON = u => fetch(u + (u.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+const getJSON = u => (SB.json ? SB.json(u) : fetch(u, { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null));  // the app's shared copy
 function load() {
   if (loading) return loading;
   loading = Promise.all([getJSON('firsttd.json'), getJSON('injuries.json')]).then(([ft, inj]) => {

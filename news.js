@@ -51,7 +51,7 @@
   function load() {
     if (LOAD === 'loading' || (LOAD === 'done' && Date.now() - FETCHED < 3600e3)) return;
     LOAD = 'loading';
-    fetch('news.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null).then(d => {
+    fetch('news.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null).then(d => {
       const n = norm(d);
       if (n || !NEWS) NEWS = n;  // a failed re-fetch keeps the headlines already on screen
       LOAD = 'done'; FETCHED = Date.now(); MATCH = new WeakMap();

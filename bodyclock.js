@@ -31,7 +31,7 @@
   // loaded at start and again on every feed refresh (SB 'data'), so a failed fetch recovers and a new morning file arrives;
   // a failed reload keeps the last good file
   let loading = false;
-  const load = () => { if (loading) return; loading = true; fetch('bodyclock.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null)
+  const load = () => { if (loading) return; loading = true; (SB.json ? SB.json('bodyclock.json') : fetch('bodyclock.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null))
     .then(d => { loading = false; const ok = d && d.research && Array.isArray(d.research.tests) ? d : null; const ch = !!ok && JSON.stringify(ok) !== JSON.stringify(BC); if (ok) BC = ok; const first = !LOADED; LOADED = true; label(); if (isOn() && (first || ch)) SB.render(); }); };
   // the tab's name follows the research: "Multi game" only if the edge held in more than one sport
   const multi = () => !!(BC && BC.research && BC.research.verdict && BC.research.verdict.multi);

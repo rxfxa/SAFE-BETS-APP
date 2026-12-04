@@ -18,9 +18,10 @@
     '.ufc-side{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:14px}' +
     '.ufc-thin{opacity:.6}.ufc-thin b::after{content:" ?";color:var(--amber)}';
   document.head.appendChild(style);
-  const load = () => fetch('ufc.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null)
-    .then(d => { U = d || { fights: [] }; LOADED = true; SB.render(); });
-  load();
+  // ufc.json is read the first time this tab opens, not at app start
+  let REQ = false;
+  const load = () => { REQ = true; fetch('ufc.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null)
+    .then(d => { U = d || { fights: [] }; LOADED = true; if (SB.tab === 'ufc') SB.render(); }); };
   const row = (q, p, thin) => `<div class="ufc-row${thin ? ' ufc-thin' : ''}"><span>${esc(label(q))}</span><b class="mono">${P(p)}</b></div>`;
   // Round and per-fighter KO markets are thin and often sit near a default price, so they can add up to more than the
   // fighter's own win chance. Flag rows that can't all be true rather than present them as clean chances.
@@ -49,6 +50,7 @@
       <div class="note"><a href="${esc(f.url)}" target="_blank" rel="noopener">Open on Polymarket</a></div></div>`;
   }
   function render(main) {
+    if (!REQ) load();
     if (!LOADED) { main.innerHTML = '<h2>UFC</h2><div class="pc"><div class="why">Loading fight cards…</div></div>'; return; }
     const all = U.fights || [], F = all.filter(f => !ended(f)), gone = all.length - F.length;
     main.innerHTML = `<h2>UFC <small>fight cards from Polymarket</small></h2>

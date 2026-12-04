@@ -2682,7 +2682,9 @@ const SB={version:2,NSIM,
   // the sidebar: Betting / Fantasy mode and the phone drawer
   get mode(){return mode},setMode:m=>setMode(m,true),openNav:()=>navOpen(),closeNav:()=>navClose(false),get tab(){return tab},
   // season player tables (season.json, tools/season_tables.py): loaded once, on first ask -> Promise<data|null>
-  season:()=>SEASONP||(SEASONP=fetch('season.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null).then(d=>d&&d.sports?d:null)),
+  // a data file shared by every screen (one copy, re-read at most hourly) -> Promise<a fresh parsed copy|null>
+  json:f=>sbJSON(f),
+  season:()=>SEASONP||(SEASONP=fetch('season.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).catch(()=>null).then(d=>d&&d.sports?d:null)),
   // the engine the research screens read (all read-only helpers; see docs/pro-interface.md)
   engine:{LADDER,STATN,YARDS,STAT_PREF,BLOW,SPORTNAME,isP,nameKey:x=>nameKey(x),tdSlug:x=>tdSlug(x),playerById,pLegInfo,playerLegs,playerP,playerParts,playerMeans,recentOf,last4Of,
     teamCtx,closeOf,legMeta,legRho,pairRow,helpWhy:(r,a,b)=>helpWhy(r,a,b),buildTicket,subCands,simJoint,lessons,legKind,myPicks,dayOf,nextDay,dayGames,
@@ -2708,8 +2710,22 @@ function sanitizeFeed(d){
     if(g.score!=null){const h=+(g.score&&g.score.home),a=+(g.score&&g.score.away);if(Number.isFinite(h)&&Number.isFinite(a))g.score={home:h,away:a};else delete g.score;}
     games.push(g);}
   d.games=games;return d;}
+// Data use: the games feed (data.json, ~50 KB) is re-read on every refresh (10 minutes). The other data files change once or
+// twice a day, so the whole app keeps one copy of each, re-read at most hourly and shared by every screen that needs it
+// (SB.json): no screen downloads a file another one already has, and a refresh no longer re-downloads ~2 MB. Each caller gets
+// its own parsed copy, so no screen can change another's. 'no-cache' lets the browser revalidate instead of downloading again.
+const getJ=async f=>{try{const r=await fetch(f,{cache:'no-cache'});if(r.ok)return await r.json();}catch(e){}return null;};
+const JSON_EVERY=60*60*1000,JSONC=new Map(); // file -> {text, at, p (a read in flight)}
+function jsonText(f){
+  const c=JSONC.get(f)||{};if(c.p)return c.p;
+  if(c.text!=null&&Date.now()-c.at<JSON_EVERY)return Promise.resolve(c.text);
+  c.p=fetch(f,{cache:'no-cache'}).then(r=>r.ok?r.text():null).catch(()=>null).then(t=>{c.p=null;
+    if(t!=null){try{JSON.parse(t);c.text=t;c.at=Date.now();}catch(e){t=null;}}
+    return c.text??null;}); // a failed or half-written read keeps the last good copy, and the next call tries again
+  JSONC.set(f,c);return c.p;}
+const sbJSON=f=>jsonText(f).then(t=>{if(t==null)return null;try{return JSON.parse(t);}catch(e){return null;}});
 async function load(){ // -> true when DATA was replaced
-  const get=async f=>{try{const r=await fetch(f,{cache:'no-store'});if(r.ok)return await r.json();}catch(e){}return null;};
+  const get=f=>f==='data.json'?getJ(f):sbJSON(f);
   // data.json = games feed; props.json = player props + built parlays (kept apart so the hourly data.json refresh never wipes them);
   // scorers.json = optional goalscorer data for the soccer module (DATA.scorers = null when missing)
   // nbaroles.json + injuries.json = season averages and injury report: NBA games with no posted props get season-average
@@ -2806,7 +2822,10 @@ function refreshAll(){
   renderSlipBar();}
 function refreshTick(){return load().then(ch=>{if(ch)refreshAll();else renderSlipBar();});}
 document.addEventListener('focusout',()=>{if(!pendingRender)return;setTimeout(()=>{if(pendingRender&&!typingNow())refreshAll();},0);});
-setInterval(refreshTick,10*60*1000);
+// a hidden tab (another app in front on a phone) skips its refreshes and catches up once when it is shown again
+let missedTick=false;
+setInterval(()=>{if(document.hidden){missedTick=true;return;}refreshTick();},10*60*1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&missedTick){missedTick=false;refreshTick();}});
 window.__fm2={legMeta,legRho,jointP,bvnP,gameJoint,helpPairs,helpGroups,sgpTicketFor:g=>sgpTicket(g,5,.7,0,true),pairRow,teamRoles,lessons,legKind,get autoCache(){return autoCache},mpReplace,recsHTML,buildMyPicks,myPicks,mpChoose,subCands,simJoint,playerMeans,playerParts,teamCtx,get SUBS(){return SUBS},SIM5,dayOf,nextDay,dayGames,get DATA(){return DATA},refreshTick,sanitizeFeed,bestPairs,get SIMC(){return SIMC},buildParlay,buildMixed,parlayProb,p1,probOf,marketsFor,render,openSlip,openGame,toggleLeg,get slip(){return slip}};
 })();
 </script>

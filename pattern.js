@@ -16,7 +16,8 @@
   const sgn = x => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x * 100).toFixed(1) + '%';
   const N0 = x => Number(x).toLocaleString();
   let PT = null, LOADED = false;
-  const load = () => fetch('pattern.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null)
+  const J = f => (SB.json ? SB.json(f) : fetch(f, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null));  // the app's shared copy (re-read at most hourly)
+  const load = () => J('pattern.json')
     .then(d => { PT = d && (Array.isArray(d.weeks) || d.research) ? d : null; LOADED = true; if (document.querySelector('#tabs [data-t="pattern"].on')) SB.render(); });
   load();
   let view = 'next';

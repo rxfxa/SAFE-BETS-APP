@@ -64,6 +64,9 @@ try {
   await page.goto(BASE);
   await page.waitForFunction(() => window.SB && SB.DATA && SB.DATA.games.length > 0, null, { timeout: 60000 });
   if (!(await page.evaluate(() => !!document.querySelector('script[src$="trends.js"]')))) await page.addScriptTag({ url: '/trends.js' });  // until index.html loads it itself
+  // trends.json is read the first time the tab opens (not at app start)
+  check('trends.json is not downloaded before the tab opens', await page.evaluate(() => !(window.__trends && __trends.TR) && !performance.getEntriesByType('resource').some(e => /trends\.json/.test(e.name))));
+  await page.evaluate(() => SB.goTab('trends'));
   await page.waitForFunction(() => window.__trends && __trends.TR, null, { timeout: 30000 });
   const order = await page.evaluate(() => [...document.querySelectorAll('#tabs [data-t]')].map(b => b.dataset.t));
   check('tab registered as "📈 Team Trends" right after Weekend Patterns', order.indexOf('trends') >= 0 && (order.indexOf('pattern') < 0 || order.indexOf('trends') === order.indexOf('pattern') + 1) && /Team Trends/.test(await page.textContent('#tabs [data-t="trends"]')), order.join(','));
@@ -116,8 +119,8 @@ try {
     await page.reload();
     await page.waitForFunction(() => window.SB && SB.DATA && SB.DATA.games.length > 0, null, { timeout: 60000 });
     if (!(await page.evaluate(() => !!document.querySelector('script[src$="trends.js"]')))) await page.addScriptTag({ url: '/trends.js' });  // until index.html loads it itself
-    await page.waitForFunction(() => window.__trends && __trends.TR, null, { timeout: 30000 });
     await page.evaluate(() => SB.goTab('trends'));
+    await page.waitForFunction(() => window.__trends && __trends.TR, null, { timeout: 30000 });
     await page.waitForFunction(() => /Team by team/.test(document.querySelector('#main').textContent), null, { timeout: 60000 });
     const L = JSON.parse(fs.readFileSync(live, 'utf8'));
     const hasNba = L.teams.some(t => t.sport === 'nba');

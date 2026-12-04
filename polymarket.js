@@ -44,7 +44,7 @@ async function load() {
   const stamp = SB.DATA && SB.DATA.updated;
   if (LOAD === 'loading' || (LOAD === 'done' && loadedFor === stamp)) return;
   LOAD = 'loading';
-  try { const r = await fetch('polymarket.json', { cache: 'no-cache' }); const j = r.ok ? await r.json() : null; if (j && Array.isArray(j.games)) PM = j; } catch (e) {}
+  try { const j = SB.json ? await SB.json('polymarket.json') : await fetch('polymarket.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)); if (j && Array.isArray(j.games)) PM = j; } catch (e) {}
   MATCH = new Map(); LOAD = 'done'; loadedFor = stamp;
   if (activeTab() === 'polymarket') SB.render();
 }

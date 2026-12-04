@@ -31,7 +31,7 @@
     const P = window.__polymarket;
     if (P && P.LOAD === 'done') { PM = P.PM && Array.isArray(P.PM.games) ? P.PM : null; LOAD = 'done'; ROWS = null; return (WAIT = Promise.resolve()); }
     LOAD = 'loading';
-    WAIT = fetch('polymarket.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null)
+    WAIT = (SB.json ? SB.json('polymarket.json') : fetch('polymarket.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null))).catch(() => null)
       .then(d => { PM = d && Array.isArray(d.games) ? d : null; LOAD = 'done'; ROWS = null; if (SB.tab === KEY) SB.render(); });
     return WAIT;
   }

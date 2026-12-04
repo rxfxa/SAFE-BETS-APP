@@ -80,6 +80,13 @@ def vol(m):
     return num(m.get('volumeNum')) or num(m.get('volume')) or 0.0
 
 
+def two_sided(g):
+    """A game is kept only with a priced moneyline for BOTH teams (a draw alone with one side is not enough: the app's screens
+    read home and away)."""
+    ml = g.get('ml') or {}
+    return all(isinstance(ml.get(k), dict) and ml[k].get('m') is not None for k in ('home', 'away'))
+
+
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else 'polymarket.json'
     days = int(sys.argv[2]) if len(sys.argv) > 2 else 8
@@ -154,7 +161,7 @@ def main():
                         g['props'].append({'player': mm.group(1).strip(), 'stat': PROP_TYPES[t], 'line': num(m.get('line')), 'over': q0, 'under': quote(m, 1), 'v': round(vol(m))})
     keep = []
     for g in games.values():
-        if not g['ml'] or len([k for k in g['ml'] if k in ('home', 'away', 'draw')]) < 2:
+        if not two_sided(g):
             continue
         g['spreads'] = sorted([s for s in g['spreads'] if live_quote(s['home']) or s['v'] > 0], key=lambda s: (-s['v'], abs((s['home']['m'] or .5) - .5)))[:8]
         g['totals'] = sorted([s for s in g['totals'] if live_quote(s['over']) or s['v'] > 0], key=lambda s: (-s['v'], abs((s['over']['m'] or .5) - .5)))[:8]
@@ -172,7 +179,7 @@ def main():
         prev = {'games': []}
     have = {g['slug'] for g in keep}
     for g in prev.get('games', []):
-        if g.get('slug') in have:
+        if g.get('slug') in have or not two_sided(g):
             continue
         try:
             st = datetime.fromisoformat(str(g.get('start', '')).replace('Z', '+00:00'))

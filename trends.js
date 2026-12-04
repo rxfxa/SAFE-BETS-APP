@@ -11,9 +11,11 @@
   const f1 = x => (x > 0 ? '+' : x < 0 ? '−' : '±') + Math.abs(x).toFixed(1);
   let TR = null, LOADED = false, IDX = null;
   const isOn = () => !!document.querySelector('#tabs [data-t="trends"].on');
-  const load = () => fetch('trends.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null)
-    .then(d => { TR = d && Array.isArray(d.teams) ? d : null; IDX = null; LOADED = true; if (isOn()) SB.render(); });
-  if (!SB.on) load();  // with SB.on, the 'data' subscription below loads it (a late subscriber is called right away)
+  const J = f => (SB.json ? SB.json(f) : fetch(f, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null));  // the app's shared copy (re-read at most hourly)
+  // trends.json (~450 KB) is read the first time this tab opens, not at app start; a failed re-read keeps the last good copy
+  let REQ = false;
+  const load = () => { REQ = true; return J('trends.json')
+    .then(d => { if (d && Array.isArray(d.teams)) TR = d; IDX = null; LOADED = true; if (isOn()) SB.render(); }); };
 
   // ---------- matching feed teams to trends teams (the same tokens and rules as tools/team_trends.py) ----------
   const STOP = new Set('fc cf ac afc sc as ssc us bc cfc ud cd rc rcd calcio club de sco osc ogc aj estac fsv sv tsg vfb vfl sk the and'.split(' '));
@@ -193,6 +195,7 @@
         ${teams.slice(0, 300).map(t => `<details class="trd"><summary class="trr"><span class="trt"><b>${esc(t.name)}</b><small>${esc(t.comp)}${(W(t, 'season').n || 0) < 10 ? ' · small sample' : ''}</small></span>${cell(W(t, 'd7'), t.sport)}${cell(W(t, 'd30'), t.sport)}${cell(W(t, 'season'), t.sport)}</summary>${detail(t)}</details>`).join('') || '<div class="why">No teams match.</div>'}</div>`;
   }
   function render(main) {
+    if (!REQ) load();
     if (!LOADED) { main.innerHTML = '<h2>📈 Team Trends</h2><div class="pc"><div class="why">Loading team trends…</div></div>'; return; }
     if (!TR) { main.innerHTML = '<h2>📈 Team Trends</h2><div class="pc"><div class="why">The team trends file (trends.json) is not available right now.</div></div>'; return; }
     const sp = [...new Set(TR.teams.map(t => t.sport))];
@@ -229,6 +232,6 @@
     '@media (max-width:400px){.trr{grid-template-columns:minmax(0,1fr) 62px 62px 66px}.trm{grid-template-columns:64px 46px 1fr auto}.trm span:last-child{grid-column:2/-1}}';
   document.head.appendChild(css);
   SB.registerTab({ key: 'trends', label: '📈 Team Trends', after: 'pattern', render });
-  SB.on && SB.on('data', () => { IDX = null; load(); });
+  SB.on && SB.on('data', () => { IDX = null; if (REQ) load(); });
   window.__trends = { analyse, parlay, find, totalLean, upsetReasons, get TR() { return TR; } };
 })();

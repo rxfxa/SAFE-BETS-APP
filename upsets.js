@@ -18,13 +18,15 @@
   // ---------------- researched form ----------------
   let FORM = null;
   const nk = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-  const loadForm = () => fetch('form.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null).then(d => {
+  const J = f => (SB.json ? SB.json(f) : fetch(f, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null));  // the app's shared copy (re-read at most hourly)
+  // form.json (~500 KB) is read the first time this tab opens, not at app start
+  let FORM_REQ = false;
+  const loadForm = () => { FORM_REQ = true; return J('form.json').then(d => {
     if (d && Array.isArray(d.teams)) { FORM = { ...d, by: new Map(d.teams.map(t => [t.sport + '|' + nk(t.name), t])) }; if (document.querySelector('#tabs [data-t="upsets"].on')) SB.render(); }
-  });
-  loadForm();
+  }); };
   // injury report (injuries.json, the same file the Injuries tab reads), matched to a board team by code or name
   let INJ = null;
-  const loadInj = () => fetch('injuries.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null).then(d => { if (d && Array.isArray(d.injuries)) INJ = d; });
+  const loadInj = () => J('injuries.json').then(d => { if (d && Array.isArray(d.injuries)) INJ = d; });
   loadInj();
   const W_INJ = { out: 1, doubtful: .75, questionable: .25, 'day-to-day': .25 };
   function injOf(sport, t) {
@@ -247,6 +249,7 @@
   }
 
   function render(main) {
+    if (!FORM_REQ) loadForm();
     if (!loaded()) {  // the board is still loading: draw again shortly, and stop as soon as it is there
       main.innerHTML = '<h2>💥 Upset Parlays</h2><div class="pc"><div class="why">Loading Polymarket prices…</div></div>';
       setTimeout(() => { if (document.querySelector('#tabs [data-t="upsets"].on')) SB.render(); }, 800);
@@ -392,6 +395,6 @@
 
   SB.registerTab({ key: 'upsets', label: '💥 Upset Parlays', after: 'polymarket', render });
   // the board arrives with Polymarket's data: redraw when it does
-  SB.on && SB.on('data', () => { loadForm(); loadInj(); if (document.querySelector('#tabs [data-t="upsets"].on')) SB.render(); });
+  SB.on && SB.on('data', () => { if (FORM_REQ) loadForm(); loadInj(); if (document.querySelector('#tabs [data-t="upsets"].on')) SB.render(); });
   window.__upsets = { formOf, formEdge, formWords, simulate, edgeLegs, missing, subsFor, sigOf, get CARDS() { return CARDS; }, get SIMS() { return SIMS; }, get SWAPS() { return SWAP; }, N_SIM };
 })();

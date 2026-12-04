@@ -25,6 +25,8 @@ and how the owner wants things done. The nightly run adds a dated line to "Chang
     - rules: tools for every current-season number; general knowledge only for background, labelled "general knowledge (may be out of date)"; breakdowns go what happened → why it likely happened → how close → what it says; no hindsight words, never "due";
     - grading matches the morning run's `res` on every recs.json leg; anytime TD = TDs he scored (passing TDs only when said); a push is its own status; a player with no box-score line since his last game is said to have not played;
     - limits said in the app: soccer club codes differ between the feed and ESPN (unlinked clubs say so), season.json keeps 15 games for NBA / NHL / soccer, no threes / steals / blocks / shooting / saves;
+    - **several parlays at once** (2026-12-04, owner: "build me 5 sets of solid 3 leg parlays they can be any sport and player props too"): up to 5 parlays, each on games no other one uses; "solid / safe / reliable" = every leg 72%+; "props too" puts a player prop in each, "props parlay" is props only; a plural with no number builds 3. build_parlay takes `count` and `props`. Parlay cards are capped at 6 per answer.
+    - **plain build requests skip the AI** (owner: "use less data / usage"): a message that starts with build / make / give / create / generate / suggest / get (after "can you", "please"...) and names no player, game, "my", why / how / which or a condition (underdogs, over / under, only, not...) runs on the app's engine even when Claude is available, with the note "Built by the app's own engine (no AI needed)". Anything else goes to Claude as before (tests/ask-parlays.test.mjs);
   - insights.js (Insights flip cards + Prop Explorer table);
   - propan.js (Prop Analyzer), players.js, statx.js (Stat Explorer);
   - slate.js (Games), sharp.js (Sharp Board: Polymarket vs the books, since we have no money / ticket splits);
@@ -34,6 +36,11 @@ and how the owner wants things done. The nightly run adds a dated line to "Chang
 - **Honest gaps shown on screen:** no sportsbook prop prices (we show model chance + fair odds), no betting splits, no hosted video, no league sync, no MLB / F1.
 - **season.json** (tools/season_tables.py, from leg_pairs.py's ESPN box-score cache): every player's season totals and game logs for NFL, college, NBA, NHL, soccer. It is loaded only by the screens that need it (`SB.season()`).
 - **Tests for new screens:** tests/lib/harness.mjs (fixtures pinned, clock 2026-11-23T12:00Z): ask, insights, propan, players, slate, sharp, news, builder, statx, ffb.
+- **Data use (2026-12-04, owner: "try to use less data"):**
+  - data.json is the only file re-read on every 10-minute refresh. Every other data file is shared app-wide through `SB.json(file)` (index.html): one copy, re-read at most hourly, each caller gets its own parsed copy, a failed or half-written read keeps the last good copy. Fetches use `cache: 'no-cache'` (revalidate), not no-store (plans.json stays no-store).
+  - A hidden tab skips its refreshes and catches up once when shown again.
+  - Tab-only files load when their tab opens: form.json (Upsets), trends.json (Team Trends; Games reads it lazily), ufc.json, season.json (Chat loads it with the first question that needs box scores, or when saved answers show box-score cards).
+  - Measured on the test fixtures: startup about 4.4 MB → 2.3 MB of data files; each refresh about 3 MB → 50 KB (plus the hourly re-read).
 - **Box-score dates are UTC** (a 4 PM PT game is dated the next day). A logged game counts when it is before the priced game's UTC date and not after today's UTC date; cutting at the Los Angeles day drops last night's game on back-to-backs.
 - **Chat safety:**
   - Card numbers come from the engine only.
@@ -198,7 +205,7 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
   3. For supporting files that weren't read this session, read them first (action read, paths).
 
 ## Tests
-- `node tests/<name>.test.mjs` (Playwright + Chromium preinstalled). There are 50 suites, all on saved fixtures with a fixed clock, so they don't depend on the live feed.
+- `node tests/<name>.test.mjs` (Playwright + Chromium preinstalled). There are 51 suites, all on saved fixtures with a fixed clock, so they don't depend on the live feed.
 - New features get a test file. Run the whole suite before publishing:
 
   `for t in tests/*.test.mjs; do node $t; done`
@@ -249,6 +256,11 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
 - **Keyboard access:** on phones the menu is a closed drawer now, so content comes first. On desktop the sidebar's ~30 items still come before the page: a skip link would fix that.
 
 ## Change log
+- 2026-12-04 (owner: "build me 5 sets of solid 3 leg parlays ... any sport and player props too" failed in Chat; "fix this ... but try to use less data for the data / usage"):
+  - Chat builds up to 5 parlays at once (different games each, a prop in each when asked, "solid" = 72%+ legs) and plain build requests run on the engine with no AI call.
+  - Data use: shared hourly copies of the data files (SB.json), only data.json every 10 minutes, hidden tabs skip refreshes, tab-only files (form, trends, ufc, season) load on demand. No more duplicate downloads (injuries.json was read 4 times at startup, form.json twice).
+  - tools/polymarket_fetch.py keeps only games with both moneyline sides priced (AZ v Stuttgart had no away price and failed polymarket.test in the Dec 3 nightly run); polymarket.json refreshed (247 games).
+  - New tests/ask-parlays.test.mjs; trends.test opens the tab before waiting for trends.json.
 - 2026-12-03 nightly save: 9 commits, the scheduled runs.
   - 3:47 AM: graded 249 parlays across 6 days (106 won). Wednesday's My Parlay Picks: 1 of 9 won (the SGP 5). The page picked Friday Dec 4 (Thursday's 3 NBA games and 2 soccer games couldn't fill the cards); Thursday's 6 teams' injuries were checked. Published v262.
   - 7:32 AM: 112 teams' form (109 verified; form.json 196 teams, 11 soft streaks). Ja Morant researched (back from a hamstring strain). Friday's 4 picked NBA teams' injuries re-checked (no picked player listed). nbalast4.json covers both days' teams. Published v268.

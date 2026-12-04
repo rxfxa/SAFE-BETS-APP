@@ -138,12 +138,77 @@ try {
   A = await lastA(page);
   check('"2 different parlays" after earlier ones: none of the earlier games', A.cards.length === 2 && A.cards.every(c => c.legs.every(l => !before.has(l.gid))) && /earlier parlays in this chat did not/.test(A.text), JSON.stringify(A.cards.map(c => c.legs.map(l => l.gid))));
   check('"5 parlays on different games" is not a follow-up', (await page.evaluate(() => __ask.parseIntent('build me 5 parlays on different games').vary)) === false);
+  // 3c. second review round: leg counts, plans by sport, mixed requests, days, anchors, questions that ask for a parlay
+  const I3 = await page.evaluate(() => {
+    const f = q => { const I = __ask.parseIntent(q); return I.kind !== 'parlay' ? I.kind : [I.sets, I.n, (I.plan || []).join(','), (I.mix || []).join(','), (I.mixed || []).join(','), I.day || ''].join('|'); };
+    return Object.fromEntries(['build me a 4 prop parlay', 'build me a 3 game parlay', 'give me a 6 player nba parlay', 'build me 3 game parlays', 'make me 2 props parlays',
+      'build me a parlay with 4 nba legs', 'build me a parlay with 5 solid legs', 'build me a 4 legged parlay', 'build me a parlay of 5 player props', 'build me a parlay with one nba leg and two nfl legs',
+      'build me 2 nba parlays and a soccer one', 'build me 2 parlays, 1 for nba, 1 for soccer', 'build me 3 parlays 2 nba and 1 soccer', 'build me one parlay each for nba and soccer',
+      'build me a parlay for nba and one for soccer', 'build me one nba parlay and one nfl', 'build me a parlay with every sport', 'build me 2 parlays for each sport',
+      'build me a parlay for today and tomorrow', 'build me a parlay for saturday and sunday', 'build me 2 parlays and 3 sgps', 'Build a parlay on Tuesday',
+      'Is there a safe parlay tonight?', 'What is the safest parlay tonight?', 'how do parlays work?', 'what does sgp mean?', 'what are the best legs for parlays tonight?',
+      'Can I get a parlay with Tyrese Maxey over 20.5 points?', 'build me 5 sets of solid 3 leg parlays they can be any sport and player props too'].map(q => [q, f(q)]));
+  });
+  const want3 = { 'build me a 4 prop parlay': '1|4|', 'build me a 3 game parlay': '1|3|', 'give me a 6 player nba parlay': '1|6|', 'build me 3 game parlays': '3|3|', 'make me 2 props parlays': '2|3|',
+    'build me a parlay with 4 nba legs': '1|4|', 'build me a parlay with 5 solid legs': '1|5|', 'build me a 4 legged parlay': '1|4|', 'build me a parlay of 5 player props': '1|5|',
+    'build me a parlay with one nba leg and two nfl legs': '1|3||nba,nfl,nfl', 'build me 2 nba parlays and a soccer one': '3|3|nba,nba,soccer', 'build me 2 parlays, 1 for nba, 1 for soccer': '2|3|nba,soccer',
+    'build me 3 parlays 2 nba and 1 soccer': '3|3|nba,nba,soccer', 'build me one parlay each for nba and soccer': '2|3|nba,soccer', 'build me a parlay for nba and one for soccer': '2|3|nba,soccer',
+    'build me one nba parlay and one nfl': '2|3|nba,nfl', 'build me a parlay with every sport': '1|5||nba,nfl,ncaaf,nhl,soccer', 'build me 2 parlays for each sport': '5|3|nba,nfl,ncaaf,nhl,soccer,nba,nfl,ncaaf,nhl,soccer',
+    'build me a parlay for today and tomorrow': '1|3|||day|2026-11-24', 'build me a parlay for saturday and sunday': '1|3|||day|2026-11-28', 'build me 2 parlays and 3 sgps': '2|3|||same|',
+    'Build a parlay on Tuesday': '1|3||||2026-11-24', 'Is there a safe parlay tonight?': '1|3|', 'What is the safest parlay tonight?': '1|3|', 'how do parlays work?': 'help', 'what does sgp mean?': 'help',
+    'what are the best legs for parlays tonight?': 'top', 'Can I get a parlay with Tyrese Maxey over 20.5 points?': 'price', 'build me 5 sets of solid 3 leg parlays they can be any sport and player props too': '5|3|' };
+  for (const [q, w] of Object.entries(want3)) check(`reads "${q}" as ${w}`, I3[q] === w || (w.includes('|') && I3[q].startsWith(w) && /^\|*$/.test(I3[q].slice(w.length)) || (w.endsWith('|') && I3[q].startsWith(w))), I3[q]);
+  await askQ(page, 'build me a 4 prop parlay');
+  A = await lastA(page);
+  check('"a 4 prop parlay": one card of 4 player legs', A.cards.length === 1 && A.cards[0].legs.length === 4 && A.cards[0].legs.every(l => l.prop), JSON.stringify(A.cards.map(c => c.legs.map(l => l.label))));
+  await askQ(page, 'build me a parlay with every sport');
+  A = await lastA(page);
+  const spAll = new Set(A.cards[0] ? A.cards[0].legs.map(l => l.sport) : []);
+  check('"a parlay with every sport": one parlay with a leg from each sport that has one, the missing sport said', A.cards.length === 1 && ['nba', 'nfl', 'ncaaf', 'soccer'].every(x => spAll.has(x)) && (spAll.has('nhl') || /No NHL leg cleared the bar/.test(A.text)), JSON.stringify([...spAll]) + A.text.slice(-200));
+  await askQ(page, 'build me a 3 leg parlay with one nba leg');
+  A = await lastA(page);
+  check('"a 3 leg parlay with one nba leg": one NBA leg, the rest from any sport', A.cards.length === 1 && A.cards[0].legs.length === 3 && A.cards[0].legs.some(l => l.sport === 'nba') && A.cards[0].legs.some(l => l.sport !== 'nba'), JSON.stringify(A.cards.map(c => c.legs.map(l => l.sport))));
+  await askQ(page, 'build me 5 nba parlays and 1 soccer parlay');
+  A = await lastA(page);
+  check('"5 nba parlays and 1 soccer parlay": a short NBA slate hands its slots on, the soccer parlay is built and the NBA count is said', A.cards.some(c => c.legs.every(l => l.sport === 'soccer')) && /Only \d of the 5 NBA parlays asked/.test(A.text), A.text.slice(-300));
+  await askQ(page, 'build me a same game parlay with the devils');
+  A = await lastA(page);
+  check('a same game parlay on a game that can\'t make one names that game', !A.cards.length && /from CBJ @ NJ/.test(A.text), A.text);
+  await askQ(page, 'build me 2 same game parlays with the devils');
+  A = await lastA(page);
+  check('"2 same game parlays with the devils": the game is named and 2 come from other games', A.cards.length === 2 && A.cards.every(oneGame) && /from CBJ @ NJ/.test(A.text), A.text.slice(-300));
+  await askQ(page, 'build me an nfl 3 leg parlay tonight');
+  A = await lastA(page);
+  check('a parlay short because of the 2-legs-a-game limit says so (not "the most that cleared the bar")', A.cards.length === 1 && (A.cards[0].legs.length === 3 || /2 legs a game/.test(A.text)), A.text.slice(-250));
+  await askQ(page, 'build me a parlay for wednesday with the hornets');
+  A = await lastA(page);
+  const dW = await Promise.all(A.cards.flatMap(c => c.legs.map(l => dayOf(l.gid))));
+  check('a named team that doesn\'t play on the day asked is said, and every leg plays that day', dW.length && dW.every(d => d === '2026-11-25') && /is on 2026-11-23, not 2026-11-25/.test(A.text), JSON.stringify(dW) + A.text.slice(-200));
+  await askQ(page, 'Build a parlay on Tuesday');
+  A = await lastA(page);
+  const dT = await Promise.all(A.cards.flatMap(c => c.legs.map(l => dayOf(l.gid))));
+  check('"on Tuesday" (asked on a Monday) is tomorrow, not last week', A.cards.length === 1 && dT.every(d => d === '2026-11-24'), JSON.stringify(dT) + A.text.slice(0, 100));
+  await askQ(page, 'Is there a safe parlay tonight?');
+  A = await lastA(page);
+  check('"Is there a safe parlay tonight?" builds one', A.cards.length === 1 && /built safe/.test(A.text), A.text.slice(0, 120));
+  await askQ(page, 'build me a parlay for today and tomorrow');
+  A = await lastA(page);
+  check('two days in one request: one is used and it is said', /One day per request/.test(A.text), A.text.slice(-200));
+  check('the same build twice in one answer is called a repeat, not "didn\'t fit"', await page.evaluate(async () => {
+    const a = { cards: [] }, ctx = __ask.mkCtx(a, ''); await __ask.tools.build_parlay({ legs: 3 }, ctx); const r = await __ask.tools.build_parlay({ legs: 3 }, ctx);
+    return a.cards.length === 1 && r.warnings.some(w => /same parlay already built/.test(w)) && !r.warnings.some(w => /fit under this answer/.test(w));
+  }));
+  check('a priced parlay with no room for its card says so to Claude', await page.evaluate(async () => {
+    const a = { cards: [] }, ctx = __ask.mkCtx(a, ''); for (let i = 0; i < 5; i++) ctx.card({ t: 'parlay', title: 'P' + i, legs: [] });
+    const r = await __ask.tools.price_parlay({ legs: [{ player: 'Tyrese Maxey', stat: 'points', line: 20.5 }] }, ctx);
+    return !r.error && /No card was drawn/.test(r.note || '');
+  }));
   // card limits: a build of 5 parlays still leaves room for other cards, and a card that isn't drawn is reported
   check('an answer holds 5 parlay cards and 4 others; card() says when one is not drawn', await page.evaluate(() => {
     const a = { cards: [] }, ctx = __ask.mkCtx(a, '');
     const P = i => ({ t: 'parlay', title: 'P' + i, legs: [] }), O = i => ({ t: 'track', i });
     const r = [1, 2, 3, 4, 5].map(i => ctx.card(P(i))).concat([1, 2, 3, 4].map(i => ctx.card(O(i))));
-    return r.every(Boolean) && ctx.card(P(6)) === false && ctx.card(O(5)) === false && a.cards.length === 9;
+    return r.every(x => x === true) && ctx.card(P(6)) === false && ctx.card(O(5)) === false && ctx.card(P(1)) === 'same' && a.cards.length === 9;
   }));
   // the chat history sent to Claude keeps each parlay's legs, even after a long answer
   check('history sent to Claude lists the parlay legs after a long answer', await page.evaluate(() => {

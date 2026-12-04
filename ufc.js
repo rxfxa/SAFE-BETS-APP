@@ -20,9 +20,9 @@
   document.head.appendChild(style);
   // ufc.json is read the first time this tab opens, not at app start
   // a failed read says so (never "no fights") and is tried again when the tab draws 30+ seconds later
-  let REQ = false, FAILED = 0;
-  const load = () => { REQ = true; fetch('ufc.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null)
-    .then(d => { const ok = !!(d && Array.isArray(d.fights)); if (ok) { U = d; LOADED = true; } FAILED = ok ? 0 : Date.now(); if (SB.tab === 'ufc') SB.render(); }); };
+  let REQ = false, FAILED = 0, BUSY = false;  // BUSY: one read at a time, however often the tab draws
+  const load = () => { if (BUSY) return; REQ = true; BUSY = true; fetch('ufc.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null)
+    .then(d => { BUSY = false; const ok = !!(d && Array.isArray(d.fights)); if (ok) { U = d; LOADED = true; } FAILED = ok ? 0 : Date.now(); if (SB.tab === 'ufc') SB.render(); }); };
   const row = (q, p, thin) => `<div class="ufc-row${thin ? ' ufc-thin' : ''}"><span>${esc(label(q))}</span><b class="mono">${P(p)}</b></div>`;
   // Round and per-fighter KO markets are thin and often sit near a default price, so they can add up to more than the
   // fighter's own win chance. Flag rows that can't all be true rather than present them as clean chances.

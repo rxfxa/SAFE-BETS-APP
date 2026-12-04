@@ -2714,12 +2714,15 @@ function sanitizeFeed(d){
 // twice a day, so the whole app keeps one copy of each, re-read at most hourly and shared by every screen that needs it
 // (SB.json): no screen downloads a file another one already has, and a refresh no longer re-downloads ~2 MB. Each caller gets
 // its own parsed copy, so no screen can change another's. 'no-cache' lets the browser revalidate instead of downloading again.
-const getJ=async f=>{try{const r=await fetch(f,{cache:'no-cache'});if(r.ok)return await r.json();}catch(e){}return null;};
+// a read that stalls (a phone moving from wifi to cellular) gives up after 30 s like a failed one, so it can't hold up later refreshes
+function tFetch(f,how){const ac=typeof AbortController==='function'?new AbortController():null,tm=ac?setTimeout(()=>ac.abort(),30e3):0;
+  return fetch(f,{cache:'no-cache',signal:ac?ac.signal:undefined}).then(r=>r.ok?(how==='json'?r.json():r.text()):null).catch(()=>null).then(v=>{clearTimeout(tm);return v;});}
+const getJ=f=>tFetch(f,'json');
 const JSON_EVERY=60*60*1000,JSONC=new Map(); // file -> {text, at, p (a read in flight)}
 function jsonText(f){
   const c=JSONC.get(f)||{};if(c.p)return c.p;
   if(c.text!=null&&Date.now()-c.at<JSON_EVERY)return Promise.resolve(c.text);
-  c.p=fetch(f,{cache:'no-cache'}).then(r=>r.ok?r.text():null).catch(()=>null).then(t=>{c.p=null;
+  c.p=tFetch(f,'text').then(t=>{c.p=null;
     if(t!=null){try{JSON.parse(t);c.text=t;c.at=Date.now();}catch(e){t=null;}}
     return c.text??null;}); // a failed or half-written read keeps the last good copy, and the next call tries again
   JSONC.set(f,c);return c.p;}

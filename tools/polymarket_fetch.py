@@ -135,7 +135,10 @@ def main():
                 if t == 'moneyline':
                     if outs[:2] == ['Yes', 'No']:  # soccer: one Yes/No market per result
                         title = (m.get('groupItemTitle') or m.get('question') or '').lower()
-                        key = 'draw' if title.startswith('draw') or 'draw' in (m.get('question') or '').lower() else 'home' if hn and hn in title else 'away' if an and an in title else None
+                        # whole words, the longer name first: 'az' must not match inside 'sk puntigamer sturm graz'
+                        key = 'draw' if title.startswith('draw') or 'draw' in (m.get('question') or '').lower() else next(
+                            (side for side, nm in sorted((('home', hn), ('away', an)), key=lambda x: -len(x[1]))
+                             if nm and re.search(r'(?<!\w)' + re.escape(nm) + r'(?!\w)', title)), None)
                         if key:
                             g['ml'][key] = quote(m, 0)
                     elif len(outs) == 2:

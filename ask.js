@@ -40,7 +40,7 @@
   // ---------------------------------------------------------------- season box scores (season.json, loaded once)
   let SEASON = null, SIDX = null, seasonP = null, SEASON_DONE = false;
   function loadSeason() {
-    if (!seasonP) seasonP = Promise.resolve(typeof SB.season === 'function' ? SB.season() : null).catch(() => null).then(d => { SEASON = d && d.sports ? d : null; SIDX = null; SEASON_DONE = true; return SEASON; });
+    if (!seasonP) seasonP = Promise.resolve(typeof SB.season === 'function' ? SB.season() : null).catch(() => null).then(d => { SEASON = d && d.sports ? d : null; SIDX = null; SEASON_DONE = true; if (!SEASON) seasonP = null; return SEASON; });
     return seasonP;
   }
   function sIndex() {
@@ -512,10 +512,10 @@
   }
 
   // ---- the side files the breakdowns read (the app's own JSON, fetched once when a breakdown needs them)
-  const SIDE = { form: null, trends: null, news: null }; let sideP = null, SIDE_DONE = false;
+  const SIDE = { form: null, trends: null, news: null }; let sideP = null, SIDE_DONE = false, SIDE_OK = false;
   function loadSides() {
     if (!sideP) sideP = Promise.all(['form', 'trends', 'news'].map(n => (SB.json && n !== 'news' ? SB.json(n + '.json') : fetch(n + '.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null))).catch(() => null)))
-      .then(([f, t, n]) => { SIDE.form = f && Array.isArray(f.teams) ? f : null; SIDE.trends = t && Array.isArray(t.teams) ? t : null; SIDE.news = n && Array.isArray(n.items) ? n : null; SIDE_DONE = true; });
+      .then(([f, t, n]) => { SIDE.form = f && Array.isArray(f.teams) ? f : SIDE.form; SIDE.trends = t && Array.isArray(t.teams) ? t : SIDE.trends; SIDE.news = n && Array.isArray(n.items) ? n : SIDE.news; SIDE_DONE = true; SIDE_OK = !!(SIDE.form && SIDE.trends && SIDE.news); if (!SIDE_OK) sideP = null; });  // a missing file is asked for again next time
     return sideP;
   }
   function newsFor(test, n) {
@@ -600,7 +600,7 @@
     if (m) {
       const dow = new Date(today + 'T12:00:00Z').getUTCDay(), w = WDAY.indexOf(m[2]);
       // "next Wednesday", "this Sunday" and "will ... on Wednesday" mean the coming one; otherwise the last one
-      if (m[1] === 'next' || (m[1] === 'this' && !PAST_RX.test(s)) || (m[1] === 'on' && isFuture(s))) return out(dAdd(today, (w - dow + 7) % 7));
+      if (m[1] === 'next' || (m[1] === 'this' && !PAST_RX.test(s)) || (m[1] === 'on' && isFuture(s))) return out(dAdd(today, m[1] === 'next' ? ((w - dow + 7) % 7 || 7) : (w - dow + 7) % 7));
       let k = (dow - w + 7) % 7; if (m[1] === 'last' && !k) k = 7;
       return out(dAdd(today, -k));
     }
@@ -851,23 +851,45 @@
     // a question about parlays that asks for none ("how do parlays work?", "what are the best legs for parlays tonight?")
     const askOnly = !build && /^\W*(how|what|whats|why|which|when|who|is|are|do|does|did|should|will|would|could)\b/.test(lc);
     if (isParlay && !askOnly) {
-      // how many parlays: "5 sets of solid 3 leg parlays", "two 4-leg parlays", "a few parlays" (a plural with no number: 3)
-      const cm = /\b(\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|a couple|couple|a few|few|several)\s+(?:(?:sets?|different|separate|more|new|other)\s+)*(?:of\s+)?(?:(?:solid|safe|safer|good|strong|reliable|different|separate|small|quick|nba|nfl|nhl|soccer|college|football|basketball|hockey|mixed|player|props?)\s+)*(?:parlays|parleys|tickets|slips|sgps|accas|accumulators)\b/.exec(clean);
-      const cw = cm && cm[1].replace(/^a /, ''), sets = cm ? (WORDN[cw] || (cw === 'couple' ? 2 : /few|several/.test(cw) ? 3 : +cw) || 1) : /\b(parlays|parleys|tickets|slips|accas)\b/.test(lc) ? 3 : 1;
+      const CNT = '(\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|a couple|couple|a few|few|several|an?)';
+      const SPW = 'nba|nfl|nhl|soccer|college|cfb|ncaaf|ncaa|football|basketball|hockey|epl|mls';
+      // the words that may sit between a count and "parlays": "2 risky parlays", "two same game parlays", "5 sets of solid 3 leg parlays"
+      const FILL = `(?:sets?|of|different|separate|more|new|other|solid|safe|safer|safest|good|strong|reliable|small|quick|mixed|player|props?|low|high|risk|risky|aggressive|lotto|long ?shots?|longshots?|conservative|balanced|same|game|same-game|sgp|and|${SPW})`;
+      const PL = '(?:parlays?|parleys?|tickets?|slips?|sgps?|accas?|accumulators?)', CRX = new RegExp(`\\b${CNT}\\s+(?:${FILL}[\\s,]+){0,6}${PL}\\b`, 'g');
+      const toN = w => { w = w.replace(/^a /, ''); return WORDN[w] || { eleven: 11, twelve: 12, fifteen: 15, twenty: 20, a: 1, an: 1, couple: 2, few: 3, several: 3 }[w] || +w || 1; };
+      const plural = /\b(parlays|parleys|tickets|slips|sgps|accas|accumulators)\b/.test(lc), counts = [...clean.matchAll(CRX)];
+      // how many parlays (a plural with no number: 3), and how many legs: what was asked is kept, so a cut to the limits is said
+      const askedSets = counts.length ? toN(counts[0][1]) : plural ? 3 : 1, askedLegs = nLegs;
+      // sports: every sport named; a sport the app doesn't cover is said, never mapped to another one ("college basketball")
+      const UNSUP = /\b(college basketball|ncaa basketball|ncaab|cbb|march madness|college hoops|wnba|mlb|baseball|tennis|golf|f1|formula 1|formula one|nascar|cricket|boxing|ufc|mma)\b/;
+      const unsup = (UNSUP.exec(lc) || [])[1] || null, lcS = unsup ? lc.replace(new RegExp(UNSUP.source, 'g'), ' ') : lc, spl = sportsIn(lcS);
+      // a plan of one sport per parlay: "1 nba parlay and 2 soccer parlays", "3 parlays, one NBA, one NFL, one soccer", "a parlay for each
+      // sport"; "a 3 leg parlay with 1 nba 1 nfl 1 soccer" (one parlay) or "one nba leg" is one mixed parlay instead
+      const pairs = counts.map(m => ({ n: toN(m[1]), sp: sportsIn(m[0]) })).filter(x => x.sp.length === 1);
+      let plan = null;
+      if (pairs.length >= 2 && new Set(pairs.map(x => x.sp[0])).size >= 2) plan = pairs.flatMap(x => Array(Math.min(5, x.n)).fill(x.sp[0]));
+      else if (/\b(each|every) (sport|league)\b/.test(lc)) plan = SPORTS.slice();
+      else if (spl.length > 1 && (plural || askedSets > 1) && (lcS.match(new RegExp(`\\b(one|1|an?)\\s+(${SPW})\\b(?!\\s+(legs?|picks?))`, 'g')) || []).length >= 2) plan = spl.slice();
       // player props: "...and player props too" mixes them in (each parlay gets one); "a player props parlay" is props only;
       // "no props" / "without props" leaves them out
       const props = /\b(no|without|zero|skip|exclude|excluding)\s+(any\s+)?(player\s+)?props?\b|\bprops?[- ]free\b/.test(lc) ? 'none' : !/\bprops?\b/.test(lc) ? null
         : /\b(too|also|as well|plus|include|including|mix|mixed|any sport|and)\b[^.?!]{0,30}\bprops?\b|\bprops?\b[^.?!]{0,12}\b(too|also|as well)\b/.test(lc) ? 'include' : 'only';
-      // same game; several sports ("one NBA, one NFL, one soccer": one parlay each); a day (a date, "tomorrow", a weekday)
-      const same = /\b(same[- ]?game|sgps?)\b/.test(lc), spl = sportsIn(lc);
-      const perParlay = spl.length > 1 && (lc.match(/\b(one|1|an?)\s+(nba|nfl|nhl|soccer|college|cfb|ncaaf|football|basketball|hockey)\b/g) || []).length >= 2;
-      const nsets = perParlay && !cm ? Math.min(5, spl.length) : clamp(sets, 1, 5);
-      const today = E.dayOf(Date.now()); let day = dt.d && dt.future ? dt.d : null;
+      const same = /\b(same[- ]?game|sgps?)\b/.test(lc);
+      // one request with two settings ("a safe parlay and a risky parlay", "a 3 leg and a 5 leg parlay"): the builder takes one, so it is said
+      const legNs = [...new Set([...lc.matchAll(/\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)[\s-]*(?:legs?|legger)\b/g)].map(m => WORDN[m[1]] || +m[1]))];
+      const mixed = [/\b(safe|safest|safer|solid|reliable|low risk|conservative)\b/.test(lc) && /\b(risky|long ?shots?|lotto|big payout|plus money|high risk|aggressive)\b/.test(lc) ? 'risk' : null, legNs.length > 1 ? 'legs' : null].filter(Boolean);
+      // the day: a date, "tomorrow", a weekday (the coming one), "the 28th"; a day that has passed is kept, so the answer can say so
+      const today = E.dayOf(Date.now()); let day = dt.d || null;
       if (!day && /\btomorrow\b/.test(lc)) day = dAdd(today, 1);
       const wd = !day && /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/.exec(lc);
       if (wd) day = dAdd(today, (WDAY.indexOf(wd[1]) - new Date(today + 'T12:00:00Z').getUTCDay() + 7) % 7);
+      const om = !day && /\b(?:the|on(?: the)?|for(?: the)?)\s+(\d{1,2})(?:st|nd|rd|th)\b/.exec(lc);
+      if (om) { const [y, mo] = today.split('-').map(Number); for (const k of [mo - 1, mo]) { const D = new Date(Date.UTC(y, k, +om[1])); const d = D.toISOString().slice(0, 10); if (D.getUTCDate() === +om[1] && d >= today) { day = d; break; } } }
+      // "different / other / more / new" parlays after earlier ones: games those didn't use
+      const vary = /\b(different|other|another|more|new|else|fresh)\b(?!\s+(games?|teams?|sports?|leagues?|matches|matchups?|days?|legs?)\b)/.test(lc);
       const gm = matchGames(raw)[0], tn = gm ? null : findTeam(raw, sport);  // a team with no open game is said, never ignored
-      return { kind: 'parlay', n: clamp(nLegs || 3, 2, 10), sets: nsets, props, sport: spl.length > 1 ? null : sport, sports: spl.length > 1 ? spl : null, perParlay, same, day,
+      return { kind: 'parlay', n: clamp(nLegs || 3, 2, 10), sets: plan ? Math.min(5, plan.length) : clamp(askedSets, 1, 5), askedSets: plan ? plan.length : askedSets, askedLegs,
+        props, sport: spl.length === 1 ? spl[0] : null, sports: spl.length > 1 ? spl : null, plan, same, day, mixed, unsup, vary,
         game: gm ? gm.id : null, noGame: tn ? tn.name : null, price: price ? price.s : null, risk, when, named: players.length, build };
     }
     if (players.length) return { kind: 'prop', ...legOf(0, players.length === 1), price: price && price.s };
@@ -1471,7 +1493,9 @@
   // (or, for a line, from the app's own lines), so a card never shows a number that only Claude wrote.
   function mkCtx(a, q, signal, said) {
     return {
-      card(spec) { if (signal && signal.aborted) return; const sig = JSON.stringify(spec); if (a.cards.length >= (spec.t === 'parlay' ? 6 : 4) || a.cards.some(c => JSON.stringify(c) === sig)) return; a.cards.push(spec); },
+      // up to 5 parlay cards (one build of 5) plus up to 4 other cards; false when the card isn't drawn
+      card(spec) { if (signal && signal.aborted) return false; const sig = JSON.stringify(spec), nP = a.cards.filter(c => c.t === 'parlay').length;
+        if ((spec.t === 'parlay' ? nP >= 5 : a.cards.length - nP >= 4) || a.cards.some(c => JSON.stringify(c) === sig)) return false; a.cards.push(spec); return true; },
       step(s) { if (signal && signal.aborted) return; a.step = s; paintMsg(a); },
       q, said,
     };
@@ -1559,27 +1583,35 @@
     return r;
   }
   async function tBuildParlay(a, ctx) {
-    const n = clamp(Math.round(+a.legs || 3), 2, 10), sets = clamp(Math.round(+a.count || 1), 1, 5), sameGame = a.same_game === true || a.same_game === 'true';
+    const n = clamp(Math.round(+a.legs || 3), 2, 10), sets0 = clamp(Math.round(+a.count || 1), 1, 5), sameGame = a.same_game === true || a.same_game === 'true';
     // sports: one, several (mixed across them, or one per parlay with per_parlay: "one NBA, one NFL, one soccer"), or every sport
     const list = [...new Set((Array.isArray(a.sports) ? a.sports : []).map(spNorm).filter(Boolean))];
     const sport = list.length > 1 ? null : spNorm(a.sport) || list[0] || null;
-    const sports = list.length > 1 ? list : sport ? [sport] : SPORTS, perSet = list.length > 1 && (a.per_parlay === true || a.per_parlay === 'true');
+    const sports = list.length > 1 ? list : sport ? [sport] : SPORTS;
+    // one sport per parlay: a plan (["nba", "soccer", "soccer"]), or per_parlay over the sports listed
+    const plan = (Array.isArray(a.plan) ? a.plan.map(spNorm).filter(Boolean) : list.length > 1 && (a.per_parlay === true || a.per_parlay === 'true') ? list : []).slice(0, 5);
+    const sets = plan.length ? plan.length : sets0;
     const risk = ['safe', 'balanced', 'risky'].includes(String(a.risk)) ? String(a.risk) : 'balanced';
     const R = { safe: { minP: .72 }, balanced: { minP: .6, target: .7 }, risky: { minP: .35, target: .5 } }[risk];
     // player props: 'include' puts one in every parlay, 'only' builds from props alone (an NBA parlay is props only), 'none' leaves them out
     const props = ['include', 'only', 'none'].includes(a.props) ? a.props : sport === 'nba' ? 'only' : null;
     // the day: tonight / today, or a date (YYYY-MM-DD, the app's Los Angeles day); tonight falls back to the next games when none are left
     const today = E.dayOf(Date.now());
-    let day = /tonight|today/.test(String(a.when || '')) ? today : /^\d{4}-\d{2}-\d{2}$/.test(String(a.day || '')) && String(a.day) >= today ? String(a.day) : null;
+    const dayA = /^\d{4}-\d{2}-\d{2}$/.test(String(a.day || '')) ? String(a.day) : null;
+    if (dayA && dayA < today) return { error: `${dayA} has passed: the app builds parlays only from games still to play.` };
+    let day = /tonight|today/.test(String(a.when || '')) ? today : dayA;
     const warn = [];
+    // games the chat's earlier parlays used, left out when new ones are asked for ("give me 3 different parlays")
+    const avoid = new Set(a.new_games === true || a.new_games === 'true' ? ST.msgs.filter(m => m.role === 'assistant' && !m.busy).flatMap(m => (m.cards || []).filter(c => c.t === 'parlay').flatMap(c => (c.legs || []).map(L => L.gid))) : []);
+    if (avoid.size) warn.push('These use games your earlier parlays in this chat did not.');
     // a game to build around: a game id, or a team / "A vs B" (the first parlay gets a leg from it; a same game parlay is all from it)
     let anchor = a.game ? SB.gameById(String(a.game)) || matchGames(String(a.game))[0] || null : null;
     if (anchor && !SB.openG(anchor)) anchor = null;
     if (a.game && !anchor) warn.push(`No open game matched "${String(a.game).slice(0, 40)}", so the parlays are built from the whole slate.`);
-    const games = sp => SB.DATA.games.filter(g => SB.openG(g) && sp.includes(g.sport) && (!day || E.dayOf(SB.startMs(g)) === day)).map(g => g.id);
+    const games = sp => SB.DATA.games.filter(g => SB.openG(g) && sp.includes(g.sport) && !avoid.has(g.id) && (!day || E.dayOf(SB.startMs(g)) === day)).map(g => g.id);
     if (day && !anchor && !games(sports).length) {
       if (day === today && !a.day) { warn.push('No games are left tonight, so these use the next games on the slate.'); day = null; }
-      else return { error: `No ${sport ? SPN[sport] + ' ' : ''}games on ${day} in the app's feed yet.` };
+      else return { error: avoid.size ? 'Every open game is already in your earlier parlays in this chat, so there are no new games to build from.' : `No ${sport ? SPN[sport] + ' ' : ''}games on ${day} in the app's feed yet.` };
     }
     if (ctx) ctx.step(sameGame ? `Building ${sets > 1 ? sets + ' same game parlays' : 'a same game parlay'}` : sets > 1 ? `Building ${sets} ${n}-leg parlays on different games` : `Building a ${n}-leg ${sport ? SPN[sport] + ' ' : ''}parlay`);
     const base = { n, minP: R.minP, target: R.target, perPlayer: 1, propsOnly: props === 'only', noProps: props === 'none' };
@@ -1593,39 +1625,45 @@
       if (anc) { const L = (props === 'include' && one([anc.sport], [anc.id], true)) || one([anc.sport], [anc.id], false); if (L) legs.push(L); }
       if (props === 'include' && !legs.some(isProp)) { const L = one(sp, free.filter(id => !anc || id !== anc.id), true); if (L) legs.push(L); }
       const rest = free.filter(id => !legs.some(L => L.gid === id) && (!anc || id !== anc.id)), need = n - legs.length;
+      // one leg a game from the next 36 hours, then from the whole week, then two a game: the longest wins
       let T = rest.length && need > 0 ? E.buildTicket({ ...base, sports: sp, n: need, perGame: 1, gids: rest }) : { legs: [] };
-      if (T.legs.length < need && rest.length) T = E.buildTicket({ ...base, sports: sp, n: need, perGame: 2, gids: rest });
+      for (const o of [{ perGame: 1, wide: true }, { perGame: 2 }, { perGame: 2, wide: true }]) {
+        if (T.legs.length >= need || !rest.length) break;
+        const W = E.buildTicket({ ...base, sports: sp, n: need, gids: rest, ...o }); if (W.legs.length > T.legs.length) T = W;
+      }
       return legs.concat(T.legs);
     }
-    // a same game parlay: of the nearest open games (up to 16), the one whose best legs together are likeliest, full length
-    // first (and with a player prop first, when asked)
-    const SGPC = new Map();
+    // a same game parlay: of the nearest open games with a price or player legs (up to 16), the one with the most legs that clear
+    // the bar (up to the number asked), then with a player prop when asked, then the likeliest
+    const SGPC = new Map(), withPl = new Set(props === 'none' ? [] : (SB.DATA.players || []).map(p => p.gid));
     function buildSGP(sp, free, anc) {
-      const cands = (anc ? [anc] : free.map(id => SB.gameById(id)).filter(g => g && SB.priced(g)).sort((x, y) => SB.startMs(x) - SB.startMs(y)).slice(0, 16));
+      const cands = (anc ? [anc] : free.map(id => SB.gameById(id)).filter(g => g && (SB.priced(g) || withPl.has(g.id))).sort((x, y) => SB.startMs(x) - SB.startMs(y)).slice(0, 16));
       let best = null;
       for (const g of cands) {
         let legs = SGPC.get(g.id);
         if (!legs) { legs = E.buildTicket({ ...base, sports: [g.sport], n, perGame: n, gids: [g.id] }).legs; SGPC.set(g.id, legs); }
         if (legs.length < 2) continue;
-        const sc = [legs.length >= n ? 1 : 0, props !== 'include' || legs.some(isProp) ? 1 : 0, SB.parlayProb(legs).p];
+        const sc = [Math.min(legs.length, n), props !== 'include' || legs.some(isProp) ? 1 : 0, SB.parlayProb(legs).p];
         const better = !best || (sc[0] !== best.sc[0] ? sc[0] > best.sc[0] : sc[1] !== best.sc[1] ? sc[1] > best.sc[1] : sc[2] > best.sc[2]);
         if (better) best = { legs, sc };
       }
       return best ? best.legs : [];
     }
     const used = new Set(), out = [], missed = [];
+    let drawn = 0;
     for (let s = 0; s < sets; s++) {
-      const sp = perSet ? [sports[s % sports.length]] : sports, anc = s === 0 ? anchor : null;
+      const sp = plan.length ? [plan[s]] : sports, anc = s === 0 ? anchor : null;
       const free = games(sp).filter(id => !used.has(id));
-      if (!free.length && !anc) { if (perSet) { missed.push(sp[0]); continue; } break; }
+      if (!free.length && !anc) { if (plan.length) { missed.push(sp[0]); continue; } break; }
       const legs = sameGame ? buildSGP(sp, free, anc) : buildOne(sp, free, anc);
-      if (!legs.length || (legs.length < n && (out.length > 0 || legs.length < 2))) { if (perSet) { missed.push(sp[0]); continue; } break; }  // a short parlay only as the first, with 2+ legs
+      // a short parlay (2+ legs) only as the first one, or as a same game parlay (a game rarely has many legs that clear the bar)
+      if (legs.length < 2 || (legs.length < n && out.length > 0 && !sameGame)) { if (plan.length) { missed.push(sp[0]); continue; } break; }
       for (const L of legs) used.add(L.gid);
       const g0 = SB.gameById(legs[0].gid), pr = SB.parlayProb(legs);
       const title = sameGame ? `${sets > 1 ? `SGP ${out.length + 1}` : 'Same game parlay'} · ${g0.away.abbr} @ ${g0.home.abbr} · ${legs.length} legs`
         : sets > 1 ? `Parlay ${out.length + 1} · ${legs.length} legs · ${sportsOf(legs)}` : `${legs.length}-leg ${sportsOf(legs)} parlay`;
       out.push({ title, legs, pr, prop: legs.some(isProp) });
-      if (ctx) ctx.card({ t: 'parlay', title, legs: legs.map(L => ({ gid: L.gid, key: L.key, label: L.label })), sub: risk });
+      if (ctx && ctx.card({ t: 'parlay', title, legs: legs.map(L => ({ gid: L.gid, key: L.key, label: L.label })), sub: risk }) !== false) drawn++;
     }
     if (!out.length) return { error: `No ${sport ? SPN[sport] + ' ' : ''}${sameGame ? 'same game parlay' : 'legs'} ${sameGame ? 'could be built' : 'qualify'} on the app's slate${day ? ' for ' + day : ''} right now.` };
     // what was asked and couldn't be done is said, never implied
@@ -1633,9 +1671,11 @@
     if (props === 'include') warn.push(nProp === out.length ? (out.length > 1 ? 'Each parlay has a player prop, as asked.' : 'One leg is a player prop, as asked.')
       : nProp ? `${nProp} of ${out.length} parlays have a player prop; no prop cleared the bar on the other parlays' games.` : 'No player prop cleared the bar on these games, so the legs are game markets only.');
     if (anchor && !out[0].legs.some(L => L.gid === anchor.id)) warn.push(`No leg from ${anchor.away.abbr} @ ${anchor.home.abbr} cleared the bar.`);
-    for (const sp of missed) warn.push(`No ${SPN[sp] || sp} parlay could be built from the games left.`);
-    if (out.some(o => o.legs.length < n)) warn.push(`Only ${out[0].legs.length} legs qualified.`);
+    for (const sp of [...new Set(missed)]) warn.push(`No ${SPN[sp] || sp} parlay could be built from the games left (${missed.filter(x => x === sp).length} asked).`);
+    const shortL = [...new Set(out.filter(o => o.legs.length < n).map(o => o.legs.length))];
+    if (shortL.length) warn.push(`Asked for ${n} legs: ${out.length > 1 ? `${out.filter(o => o.legs.length < n).length} of the parlays have` : 'it has'} ${shortL.join(' / ')}, the most that cleared the bar${sameGame ? ' in one game' : ''}.`);
     if (out.length < sets && !missed.length) warn.push(`Only ${out.length} of ${sets} could be built from separate games on the slate.`);
+    if (ctx && drawn < out.length) warn.push(`Only ${drawn} of the ${out.length} parlays fit under this answer as cards; the rest are listed in the text.`);
     if (sets === 1) { const o = out[0]; return { title: o.title, risk, legs: legsOut(o.legs), joint_chance: pc(o.pr.p), if_unrelated: pc(o.pr.indep), fair_odds: U.fair(o.pr.p), player_prop: o.prop, same_game: sameGame, warnings: warn,
       note: 'Same-game legs are priced together from the game simulations.' }; }
     return { asked: sets, built: out.length, risk, same_game: sameGame, parlays: out.map(o => ({ title: o.title, legs: legsOut(o.legs), joint_chance: pc(o.pr.p), fair_odds: U.fair(o.pr.p), player_prop: o.prop })),
@@ -1920,7 +1960,7 @@
     ['game_report', 'One game: win chances from the feed\'s price, the model spread and total, and key props. Query by team name or "Team A vs Team B". Adds a game card.',
       { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }],
     ['build_parlay', 'Build a parlay with the app\'s builder and price it jointly from its simulations (same-game legs priced together). Adds a parlay card with swap legs and a 500,000-run check. For several parlays set count: one call builds them all. It returns warnings for anything asked that it could not do: pass them on. It cannot aim at a payout or a stat type.',
-      { type: 'object', properties: { legs: { type: 'integer', minimum: 2, maximum: 10 }, count: { type: 'integer', minimum: 1, maximum: 5, description: 'how many separate parlays (one call builds them all, each on different games)' }, sport: { type: 'string', enum: SPORTS }, sports: { type: 'array', items: { type: 'string', enum: SPORTS }, description: 'several sports: legs from any of them' }, per_parlay: { type: 'boolean', description: 'with sports and count: one parlay per sport' }, risk: { type: 'string', enum: ['safe', 'balanced', 'risky'] }, props: { type: 'string', enum: ['include', 'only', 'none'], description: 'include: a player prop in each parlay; only: props only; none: no props' }, same_game: { type: 'boolean', description: 'a same game parlay (each one from a single game)' }, game: { type: 'string', description: 'a team or "Team A vs Team B": the first parlay gets a leg from that game (with same_game, all of it)' }, when: { type: 'string', enum: ['tonight', 'week'] }, day: { type: 'string', description: 'a day YYYY-MM-DD' } }, required: ['legs'] }],
+      { type: 'object', properties: { legs: { type: 'integer', minimum: 2, maximum: 10 }, count: { type: 'integer', minimum: 1, maximum: 5, description: 'how many separate parlays (one call builds them all, each on different games)' }, sport: { type: 'string', enum: SPORTS }, sports: { type: 'array', items: { type: 'string', enum: SPORTS }, description: 'several sports: legs from any of them' }, per_parlay: { type: 'boolean', description: 'with sports and count: one parlay per sport' }, risk: { type: 'string', enum: ['safe', 'balanced', 'risky'] }, props: { type: 'string', enum: ['include', 'only', 'none'], description: 'include: a player prop in each parlay; only: props only; none: no props' }, same_game: { type: 'boolean', description: 'a same game parlay (each one from a single game)' }, game: { type: 'string', description: 'a team or "Team A vs Team B": the first parlay gets a leg from that game (with same_game, all of it)' }, when: { type: 'string', enum: ['tonight', 'week'] }, day: { type: 'string', description: 'a day YYYY-MM-DD' }, plan: { type: 'array', maxItems: 5, items: { type: 'string', enum: SPORTS }, description: 'one sport per parlay, in order (["nba","soccer","soccer"]); overrides count' }, new_games: { type: 'boolean', description: 'leave out games the earlier parlays in this chat used (the viewer asked for different / more parlays)' } }, required: ['legs'] }],
     ['price_parlay', 'Price the viewer\'s own legs together: each leg\'s chance, the joint chance and what it would be if the legs were unrelated. Adds a parlay card.',
       { type: 'object', properties: { legs: { type: 'array', maxItems: 12, items: { type: 'object', properties: { player: { type: 'string' }, stat: S_STAT, line: { type: 'number' }, side: { type: 'string', enum: ['over', 'under'] }, team: { type: 'string' }, result: { type: 'string', enum: ['win', 'draw'] } } } } }, required: ['legs'] }],
     ['top_props', 'The best props on the slate by model chance (no sportsbook prices, so no edge). Adds a list card.',
@@ -1973,7 +2013,7 @@
   async function runLocal(a, q) {
     // season.json (2 MB) only for questions that need box scores: building parlays runs on the feed alone
     let I = parseIntent(q);
-    if (!SEASON_DONE && I.kind !== 'parlay') { await loadSeason(); I = parseIntent(q); }
+    if (!SEASON && I.kind !== 'parlay') { await loadSeason(); I = parseIntent(q); }
     const ctx = mkCtx(a, q);
     const fail = r => ({ data: r, text: r.error });
     if (I.kind === 'prop') {
@@ -1993,10 +2033,19 @@
       return { data: r, text: t };
     }
     if (I.kind === 'parlay') {
-      const r = await tBuildParlay({ legs: I.n, count: I.sets, props: I.props || undefined, sport: I.sport, sports: I.sports || undefined, per_parlay: I.perParlay, same_game: I.same,
-        game: I.game || undefined, day: I.day || undefined, risk: I.risk, when: I.when || '' }, ctx); if (r.error) return fail(r);
+      // a sport the builder doesn't cover is said, never swapped for another one
+      const BCOVER = 'it builds from the NFL, college football, the NBA, the NHL and soccer';
+      if (I.unsup && !I.sport && !I.sports) return fail({ error: `The parlay builder has no ${I.unsup.toUpperCase() === I.unsup ? I.unsup : I.unsup.replace(/\b(ncaab|cbb|wnba|mlb|ufc|mma|f1)\b/g, w => w.toUpperCase())}: ${BCOVER}.` });
+      const r = await tBuildParlay({ legs: I.n, count: I.sets, props: I.props || undefined, sport: I.sport, sports: I.sports || undefined, plan: I.plan || undefined, same_game: I.same,
+        game: I.game || undefined, day: I.day || undefined, risk: I.risk, when: I.when || '', new_games: I.vary }, ctx); if (r.error) return fail(r);
       // anything asked that the builder couldn't do is said under the parlays
-      const extra = [...(r.warnings || [])];
+      const extra = [];
+      if (I.unsup) extra.push(`No ${I.unsup} parlays: ${BCOVER}.`);
+      if (I.askedSets > 5) extra.push(`The app builds up to 5 parlays at a time (${I.askedSets} asked).`);
+      if (I.askedLegs && (I.askedLegs > 10 || I.askedLegs < 2)) extra.push(`Parlays here have 2 to 10 legs (${I.askedLegs} asked).`);
+      if ((I.mixed || []).includes('risk')) extra.push(`One risk level per request: these are built ${I.risk === 'balanced' ? 'balanced' : I.risk}. Ask again for the other kind.`);
+      if ((I.mixed || []).includes('legs')) extra.push(`One leg count per request: these have ${I.n} legs. Ask again for the other size.`);
+      extra.push(...(r.warnings || []));
       if (I.price) extra.push(`The builder doesn't aim at a payout like ${I.price}: each card shows its fair odds.`);
       if (I.noGame) extra.push(`No open game for ${I.noGame} in the app's feed in the next 8 days, so the parlays are built from the rest of the slate.`);
       else { const un = unreadWords(q, I); if (un.length) extra.push(`Not used by the builder: "${un.slice(0, 4).join('", "')}". It reads how many parlays and legs, sports, a day, same game, risk, player props and a game on the slate.`); }
@@ -2005,7 +2054,8 @@
       if (r.parlays) {
         const lens = [...new Set(r.parlays.map(P => P.legs.length))], kind = r.same_game ? 'same game parlays' : 'parlays';
         const line = (P, i) => `- **${i + 1}.** ${P.joint_chance} (fair ${P.fair_odds}): ${P.legs.map(x => x.replace(/: [^:]*%$/, '')).join('; ')}`;
-        return { data: r, text: `Here are **${r.built} ${lens.length === 1 ? lens[0] + '-leg ' : ''}${kind}** from the app's builder${how}, each on different games. Chances are model estimates, priced together from the game simulations:\n\n${r.parlays.map(line).join('\n')}${tail}` };
+        const one1 = r.built === 1, k1 = one1 ? kind.replace(/s$/, '') : kind;
+        return { data: r, text: `Here ${one1 ? 'is' : 'are'} **${r.built} ${lens.length === 1 ? lens[0] + '-leg ' : ''}${k1}** from the app's builder${how}${one1 ? '' : ', each on different games'}. Chances are model estimates, priced together from the game simulations:\n\n${r.parlays.map(line).join('\n')}${tail}` };
       }
       return { data: r, text: `Here's a **${r.title}** from the app's builder${how}: joint chance **${r.joint_chance}** (fair odds ${r.fair_odds}), priced together from the game simulations; ${r.if_unrelated} if the legs were unrelated.${tail}` };
     }
@@ -2125,6 +2175,7 @@
       : `**${I.p.n}** (${I.p.t}) has no game with a model line on the app's slate right now, so there is no chance to give. The app covers NFL, college football, NBA, NHL and soccer games in the feed.` };
     if (I.kind === 'slipq') return { data: null, text: 'Type the legs (for example "price a parlay: Maxey over 24.5 points and Brunson over 5.5 assists") and I\'ll price them together, or use **Scan a slip** for a screenshot.' };
     const ex = suggestions().slice(0, 3).map(s => '- ' + s).join('\n');
+    if (!SEASON) return { data: null, text: `${NOSEASON.error} Parlays, game prices and props still work. Try:\n${ex}` };
     return { data: null, text: `I couldn't match that to a player, team or bet in the app's data (${COVER}). Try:\n${ex}\n- How did your picks do?` };
   }
   async function offlineAnswer(a, q, why) {
@@ -2192,12 +2243,13 @@
     ].join('\n');
   }
   const CARD_LBL = { pstat: c => `${c.n} season stats`, prev: c => `review of ${c.n} on ${c.d}${c.line != null ? ` (${SF[c.st] || c.st} vs ${c.line})` : ''}`, prv: c => (c.src === 'picks' ? `parlay review: the app's ${c.id} pick of ${c.day}` : c.src === 'saved' ? 'parlay review: a saved parlay' : `parlay review: ${(c.legs || []).length} typed legs`),
-    team: c => `team ${c.name || c.ab}`, lead: c => `leaders ${SPN[c.sp] || c.sp} ${SF[c.st] || c.st}`, track: () => 'the app\'s track record' };
+    team: c => `team ${c.name || c.ab}`, lead: c => `leaders ${SPN[c.sp] || c.sp} ${SF[c.st] || c.st}`, track: () => 'the app\'s track record',
+    parlay: c => `${c.title || 'parlay'} (${(c.legs || []).map(L => L.label).join(', ')})` };  // the legs, so a follow-up about "the second parlay" has them
   const cardsLine = m => ((m.cards || []).length ? `\n[Cards shown: ${m.cards.map(c => (c.t === 'prop' ? `${c.name} ${c.mk}` : c.t === 'game' ? `game ${c.label}` : c.t === 'ss' ? `start/sit ${(c.names || []).join(' vs ')}` : CARD_LBL[c.t] ? CARD_LBL[c.t](c) : c.title || c.t)).join('; ')}]` : '');
   function historyTurns(a) {
     const i = ST.msgs.indexOf(a), prev = ST.msgs.slice(0, Math.max(0, i - 1));
     return prev.filter(m => !m.busy && ((m.text || '').trim() || (m.cards || []).length)).slice(-10)
-      .map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: (m.role === 'assistant' ? (m.text || '(cards only)') + cardsLine(m) : m.text).slice(0, 1500) }));
+      .map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.role === 'assistant' ? String(m.text || '(cards only)').slice(0, 1500) + cardsLine(m).slice(0, 2500) : String(m.text || '').slice(0, 1500) }));
   }
   // one sample call per answer, with the AbortController made for this answer (answer() creates it); tools mean no cache option
   async function aiAnswer(a, q, ctl) {
@@ -2247,7 +2299,7 @@
   // Claude when it's available, so a condition is never silently dropped
   const ENGINE_W = new Set(`build make give create generate suggest get find me us a an some the of for with and or to i id im you can could would will please pls
     hey ok okay want need like set sets parlay parlays parley parleys ticket tickets slip slips acca accas accumulator accumulators leg legs legged legger
-    one two three four five six seven eight nine ten couple few several different separate more new other each every
+    one two three four five six seven eight nine ten couple few several different separate more new other another else fresh each every
     safe safest safer solid reliable good strong conservative low risk balanced risky aggressive longshot longshots lotto
     any sport sports mixed mix all kind kinds type types player players prop props too also as well plus include including in they it them be
     same game sgp sgps tonight today tomorrow this evening sunday monday tuesday wednesday thursday friday saturday week
@@ -2271,7 +2323,7 @@
     try {
       // a plain "build me parlays" needs no AI: the app's engine picks and prices the legs, so it answers at once with no AI
       // usage. Anything else about parlays (a named player or game, "my", why / how / which, conditions) still goes to Claude.
-      const I0 = parseIntent(q), engineOnly = I0.kind === 'parlay' && I0.build && !I0.named && !I0.game && !I0.noGame && !I0.price && engineReads(q);
+      const I0 = parseIntent(q), engineOnly = I0.kind === 'parlay' && I0.build && !I0.named && !I0.game && !I0.noGame && !I0.price && !(I0.mixed || []).length && engineReads(q);
       if (ST.ai === 'checking' && !engineOnly) { initAI(); await Promise.race([aiInit, wait(10000), new Promise(r => ctl.signal.addEventListener('abort', r, { once: true }))]); }
       if (ctl.signal.aborted) a.note = 'Stopped.';
       else if (engineOnly) await offlineAnswer(a, q, 'engine');
@@ -2311,7 +2363,7 @@
     return true;
   }
   function save() {
-    const keep = ST.msgs.slice(-20).map(m => ({ id: m.id, role: m.role, text: String(m.text || '').slice(0, 4000), cards: m.role === 'assistant' ? (m.cards || []).slice(0, 6) : undefined,
+    const keep = ST.msgs.slice(-20).map(m => ({ id: m.id, role: m.role, text: String(m.text || '').slice(0, 4000), cards: m.role === 'assistant' ? (m.cards || []).slice(0, 9) : undefined,
       note: m.note || undefined, err: m.err || undefined, busy: m.busy || undefined, retry: m.retry || undefined, at: m.at }));
     SB.store.set('chat', { v: 1, msgs: keep });
   }
@@ -2321,7 +2373,7 @@
     const okCard = c => c && typeof c === 'object' && CARD_T.has(c.t) && (c.t !== 'list' || Array.isArray(c.items)) && (c.t !== 'parlay' || Array.isArray(c.legs)) && (c.t !== 'ss' || Array.isArray(c.names)) && bdOk(c);
     ST.msgs = d.msgs.filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string' && typeof m.id === 'string').slice(-20).map(m => {
       const x = { id: m.id, role: m.role, text: m.text, at: +m.at || 0, note: typeof m.note === 'string' ? m.note : '', err: typeof m.err === 'string' ? m.err : '', retry: !!m.retry };
-      if (m.role === 'assistant') x.cards = Array.isArray(m.cards) ? m.cards.filter(okCard).slice(0, 6) : [];
+      if (m.role === 'assistant') x.cards = Array.isArray(m.cards) ? m.cards.filter(okCard).slice(0, 9) : [];
       if (m.busy) { x.err = 'This answer was interrupted (the page was closed or reloaded).'; x.retry = true; }
       return x;
     });
@@ -2915,5 +2967,5 @@ body:has(#slipbar.on) .ask-dock{bottom:76px}
 
   restore();
   SB.registerTab({ key: KEY, label: 'Chat', render });
-  window.__ask = { findTeam, parseIntent, analyzeProp, logCut, tools: TOOL_FN, rules, parlayReview, seasonFind, dateIn, get state() { return ST; } };  // for tests and debugging
+  window.__ask = { findTeam, parseIntent, analyzeProp, logCut, tools: TOOL_FN, rules, parlayReview, seasonFind, dateIn, mkCtx, historyTurns, newChat, get state() { return ST; } };  // for tests and debugging
 })();

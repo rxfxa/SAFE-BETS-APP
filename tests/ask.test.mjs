@@ -393,7 +393,7 @@ const noHScroll = page => page.evaluate(() => document.documentElement.scrollWid
   check('an empty slate: a parlay request gets a plain "no legs qualify" answer, no card', !A.legs && /No NBA legs qualify|couldn't match/.test(A.text), A.text.slice(0, 100));
   await askQ(page, 'Is Tyrese Maxey over 24.5 points a good bet?');
   A = await lastA(page);
-  check('an empty slate: a player question says he has no game on the slate', !A.pcs.length && /no game with a model line|couldn't match/.test(A.text), A.text.slice(0, 120));
+  check('an empty slate: a player question says he has no game on the slate', !A.pcs.length && /no game with a model line|couldn't match|box scores \(season.json\) did not load/.test(A.text), A.text.slice(0, 120));
   check('no page errors (missing data)', errors.length === 0, errors.join(' | '));
   await page.evaluate(() => localStorage.removeItem('fm2.chat'));
   await browser.close();

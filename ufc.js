@@ -19,9 +19,10 @@
     '.ufc-thin{opacity:.6}.ufc-thin b::after{content:" ?";color:var(--amber)}';
   document.head.appendChild(style);
   // ufc.json is read the first time this tab opens, not at app start
-  let REQ = false;
+  // a failed read says so (never "no fights") and is tried again when the tab draws 30+ seconds later
+  let REQ = false, FAILED = 0;
   const load = () => { REQ = true; fetch('ufc.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null)
-    .then(d => { U = d || { fights: [] }; LOADED = true; if (SB.tab === 'ufc') SB.render(); }); };
+    .then(d => { const ok = !!(d && Array.isArray(d.fights)); if (ok) { U = d; LOADED = true; } FAILED = ok ? 0 : Date.now(); if (SB.tab === 'ufc') SB.render(); }); };
   const row = (q, p, thin) => `<div class="ufc-row${thin ? ' ufc-thin' : ''}"><span>${esc(label(q))}</span><b class="mono">${P(p)}</b></div>`;
   // Round and per-fighter KO markets are thin and often sit near a default price, so they can add up to more than the
   // fighter's own win chance. Flag rows that can't all be true rather than present them as clean chances.
@@ -50,7 +51,8 @@
       <div class="note"><a href="${esc(f.url)}" target="_blank" rel="noopener">Open on Polymarket</a></div></div>`;
   }
   function render(main) {
-    if (!REQ) load();
+    if (!REQ || (FAILED && Date.now() - FAILED > 30000)) load();
+    if (!LOADED && FAILED) { main.innerHTML = '<h2>UFC</h2><div class="pc"><div class="why">The fight cards (ufc.json) couldn\'t load. Open the tab again in a minute to retry.</div></div>'; return; }
     if (!LOADED) { main.innerHTML = '<h2>UFC</h2><div class="pc"><div class="why">Loading fight cards…</div></div>'; return; }
     const all = U.fights || [], F = all.filter(f => !ended(f)), gone = all.length - F.length;
     main.innerHTML = `<h2>UFC <small>fight cards from Polymarket</small></h2>

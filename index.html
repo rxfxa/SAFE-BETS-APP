@@ -1556,7 +1556,7 @@ function ticketPool(o,hours){
   return pool;
 }
 function buildTicket(o){
-  let hours=36,pool=ticketPool(o,hours);if(pool.length<o.n){hours=24*7;pool=ticketPool(o,hours);}
+  let hours=o.wide?24*7:36,pool=ticketPool(o,hours);if(pool.length<o.n&&hours<24*7){hours=24*7;pool=ticketPool(o,hours);}
   else{for(const sp of o.sports){if(!pool.some(x=>x.sport===sp)){const extra=ticketPool({...o,sports:[sp]},24*7);if(extra.length){pool=pool.concat(extra);hours=24*7;}}}}
   let r=(o.seed||0)*7919+13;const rand=()=>{r=(r*9301+49297)%233280;return r/233280;};
   pool.forEach(x=>x.score=(o.target?-Math.abs(x.p-o.target):x.p)+(o.seed?rand()*.06:0)+(x.boost?.02:0)+(STAT_PREF[x.stat]||0));
@@ -2684,7 +2684,7 @@ const SB={version:2,NSIM,
   // season player tables (season.json, tools/season_tables.py): loaded once, on first ask -> Promise<data|null>
   // a data file shared by every screen (one copy, re-read at most hourly) -> Promise<a fresh parsed copy|null>
   json:f=>sbJSON(f),
-  season:()=>SEASONP||(SEASONP=fetch('season.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).catch(()=>null).then(d=>d&&d.sports?d:null)),
+  season:()=>SEASONP||(SEASONP=fetch('season.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).catch(()=>null).then(d=>{if(d&&d.sports)return d;SEASONP=null;return null})),
   // the engine the research screens read (all read-only helpers; see docs/pro-interface.md)
   engine:{LADDER,STATN,YARDS,STAT_PREF,BLOW,SPORTNAME,isP,nameKey:x=>nameKey(x),tdSlug:x=>tdSlug(x),playerById,pLegInfo,playerLegs,playerP,playerParts,playerMeans,recentOf,last4Of,
     teamCtx,closeOf,legMeta,legRho,pairRow,helpWhy:(r,a,b)=>helpWhy(r,a,b),buildTicket,subCands,simJoint,lessons,legKind,myPicks,dayOf,nextDay,dayGames,

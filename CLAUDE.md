@@ -237,6 +237,7 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
   - Commit and push work when done; the stop hook insists.
 
 ## Open items
+- **Game feed frozen since 2026-12-03 16:59 UTC:** the hourly task "FirstMove hourly games refresh" finds no sports data tool (`fetch_sports_data`) in its runs, so it skips and publishes nothing, yet each run shows SUCCEEDED (its Dec 5 06:55 UTC run log says so). New games, prices and finals in data.json stay frozen until it is fixed. The owner was asked on Dec 4; the task is not ours to change without their OK (options: give the task its sports data connector again, or build data.json another way).
 - **Polymarket wallet:** not saved in Settings, so the weekly report can't sync positions. Only the owner can add it.
 - **Polymarket parlays:** Weekly Plan's builder can miss the SAFE / COIN targets even when there are enough strong legs (it would need a redesign). tests/plan.test.mjs ("SAFE lands in 60-89%") pins the feed and Polymarket but reads the live injuries.json, so it flips with each day's injury file: 2026-11-27 night it measured 59.9% (fail); with that slate's own Nov 18 injury fixture 56%, with no injuries 57.7%, with the Nov 25-26 files 61%. Either fix the builder or pin injuries.json in the test (it would then fail until the builder is fixed): the owner's call.
 - **Search box:** does nothing on most module tabs.
@@ -250,7 +251,8 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
   - season.json lacks full names for a few college teams (ALB, RGV, WES).
   - A traded player shows one row per team.
   - insights.js could share its season index (`__insights.needSeason`) with builder.js; both work without it.
-- **Body Clock:** the next Monday game (DAL @ SEA, Dec 7) is in the feed but not priced yet (ESPN: SEA -6.5, total 51.5); its model numbers and parlays appear once the feed prices it (the feed's NFL games carry a win chance only, so total legs stay out).
+- **Body Clock:** the next Monday game (DAL @ SEA, Dec 7) is in the feed but not priced yet (ESPN: SEA -6.5, total 51.5; the feed is frozen, see above); its model numbers and parlays appear once the feed prices it (the feed's NFL games carry a win chance only, so total legs stay out).
+- **Stacks on later days:** nba_last4.py runs for today's teams only, so the Fantasy stack card on another day (it showed Sunday on Dec 4) says "last games not found" for every leg.
 - **Missed runs:** this session's worker was down from Nov 29 to Dec 1, so 10 scheduled runs queued up and fired together on Dec 1 evening (Los Angeles). They were replaced by one catch-up: grading, data, Wednesday's picks, research scripts, the weekly report, one nightly save. Team form research was left to the next 7:32 AM run. No picks were saved for Nov 29 - Dec 1.
 - **Disk:** the session has a fixed disk allowance. Research agents leave large downloads in the scratchpad (27 GB by Nov 28, when a test failed with "no space left on device"). Delete old scratch downloads now and then (`find <scratchpad>/<dir> -type f -size +1M -delete` on folders from earlier days).
 - **Form research:** clubs from leagues ESPN doesn't carry (Hungary, Croatia, Bulgaria...) rest on Polymarket alone, so they stay "partial".

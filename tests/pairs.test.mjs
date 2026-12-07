@@ -31,8 +31,8 @@ const errors = [];
 page.on('pageerror', e => errors.push(e.message));
 await page.clock.setFixedTime(new Date('2026-11-23T12:00:00Z'));
 const pin = { 'data.json': 'data-2026-11-23.json', 'pairs.json': 'pairs-2026-11-23.json', 'nflplayers.json': 'nflplayers-2026-11-23.json', 'firsttd.json': 'firsttd-2026-11-23.json',
-  'injuries.json': 'injuries-2026-11-23.json', 'playerform.json': 'playerform-2026-11-23b.json', 'nbalast4.json': 'nbalast4-2026-11-23b.json' };
-await page.route(/\/(data|pairs|nflplayers|firsttd|injuries|playerform|nbalast4)\.json(\?.*)?$/, r => { const f = new URL(r.request().url()).pathname.split('/').pop(); r.fulfill({ status: 200, contentType: 'application/json', body: FX(pin[f]) }); });
+  'injuries.json': 'injuries-2026-11-23.json', 'playerform.json': 'playerform-2026-11-23b.json', 'nbalast4.json': 'nbalast4-2026-11-23b.json', 'nflrec.json': 'nflrec-2026-11-23.json' };
+await page.route(/\/(data|pairs|nflplayers|firsttd|injuries|playerform|nbalast4|nflrec)\.json(\?.*)?$/, r => { const f = new URL(r.request().url()).pathname.split('/').pop(); r.fulfill({ status: 200, contentType: 'application/json', body: FX(pin[f]) }); });
 await page.route('**/mypicks.json', r => r.fulfill({ status: 404, body: 'nf' }));
 await page.route('**/recs.json', r => r.fulfill({ status: 404, body: 'nf' }));
 try {

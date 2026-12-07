@@ -108,7 +108,9 @@ try {
     if (st) want.set(nameKey(Lg.label.replace(/\s+(?:under\s+)?\d+(?:\.\d+)?\+?\s+[a-z ]+$/i, '')) + '|' + st, Lg);
   }
   const have = new Set(PL.map(p => nameKey(p.name) + '|' + p.stat)), miss = [...want.keys()].filter(k => !have.has(k));
-  check(`lists every NBA player in mypicks.json (${want.size})`, want.size > 0 && !miss.length, miss.join(', '));
+  // on a day whose picks have no NBA player legs (an all-soccer Tuesday), there is nothing to list: then nothing may be tagged mypicks
+  if (want.size) check(`lists every NBA player in mypicks.json (${want.size})`, !miss.length, miss.join(', '));
+  else check('no NBA player legs in today\'s mypicks.json: none listed as mypicks', PL.every(p => !(p.in || []).some(s => /^mypicks:/.test(s))), JSON.stringify(PL.filter(p => (p.in || []).some(s => /^mypicks:/.test(s))).map(p => p.name)));
   check('each mypicks player is marked as from the picks', PL.filter(p => want.has(nameKey(p.name) + '|' + p.stat)).every(p => p.in.some(s => s.startsWith('mypicks:'))));
   check('each player has a team, the game and the opponent', PL.every(p => /^[A-Z]{2,4}$/.test(p.team) && /^nba-/.test(p.gid) && p.opp && p.opp !== p.team && p.gid.includes(p.team) && p.gid.includes(p.opp) && p.start));
   check('unique by name + team + stat', new Set(PL.map(p => p.team + '|' + nameKey(p.name) + '|' + p.stat)).size === PL.length);

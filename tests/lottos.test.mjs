@@ -1,6 +1,9 @@
 // Point Lottos + Injuries tests (lottos.js, injuries.json, nbaroles.json). Run: node tests/lottos.test.mjs
 // Starts its own static server on a free port, drives the page with Playwright, prints PASS/FAIL lines,
 // exits non-zero on any failure.
+// The page runs on a saved NBA slate (tests/fixtures/*-2026-11-18.json) with the clock fixed that evening, so it doesn't
+// depend on the live feed (a thin or frozen feed left 1 game and no parlays on 2026-12-07). The file-level checks below
+// still validate the live injuries.json and nbaroles.json.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,7 +31,13 @@ const STATUSES = ['out', 'doubtful', 'questionable', 'day-to-day', 'probable'];
 // ---------- file-level ----------
 const INJ = JSON.parse(fs.readFileSync(path.join(ROOT, 'injuries.json'), 'utf8'));
 const ROLES = JSON.parse(fs.readFileSync(path.join(ROOT, 'nbaroles.json'), 'utf8'));
-const DATA = JSON.parse(fs.readFileSync(path.join(ROOT, 'data.json'), 'utf8'));
+const FIX = f => fs.readFileSync(path.join(ROOT, 'tests/fixtures', f), 'utf8');
+const NOW = '2026-11-18T21:50:00Z';  // evening of the saved slate, NBA games still to play
+const FEEDS = { 'data.json': FIX('data-2026-11-18.json'), 'injuries.json': FIX('injuries-2026-11-18.json'), 'nbaroles.json': FIX('nbaroles-2026-11-18.json'),
+  'firstbasket.json': FIX('firstbasket-2026-11-18.json'), 'props.json': FIX('props-2026-11-18.json') };
+const pin = async (page, skip = []) => { await page.clock.setFixedTime(new Date(NOW));
+  for (const [f, body] of Object.entries(FEEDS)) if (!skip.includes(f)) await page.route(new RegExp('/' + f.replace('.', '\\.') + '(\\?|$)'), r => r.fulfill({ status: 200, contentType: 'application/json', body })); };
+const DATA = JSON.parse(FEEDS['data.json']);
 {
   const bad = INJ.injuries.filter(e => !e.sport || !e.team || !e.player || !STATUSES.includes(e.status) || !e.source);
   const keys = INJ.injuries.map(e => `${e.sport}|${e.team}|${e.player}`);
@@ -48,6 +57,7 @@ async function openPage({ tab = 'lottos', w = 390, h = 844, routes = null } = {}
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push('console: ' + m.text()); });
   page.on('response', r => { if (r.status() >= 400 && !(routes && routes.some(x => r.url().includes(x)))) errors.push(`${r.status()} ${r.url()}`); });
+  await pin(page, routes || []);
   if (routes) for (const f of routes) await page.route('**/' + f, r => r.fulfill({ status: 404, body: 'gone' }));
   await page.addInitScript(t => { localStorage.setItem('fm2.tab', JSON.stringify(t)); }, tab);
   await page.goto(BASE);
@@ -168,13 +178,15 @@ try {
   await ctx.close();
 
   // ---------- synthetic team: exact formula ----------
-  const g = DATA.games.find(x => x.sport === 'nba' && x.status === 'scheduled' && Date.parse(x.start) > Date.now());
+  const g = DATA.games.find(x => x.sport === 'nba' && x.status === 'scheduled' && Date.parse(x.start) > Date.parse(NOW));
+  check('fixture slate has an NBA game to play', !!g);
   if (g) {
     const T = g.home.abbr;
     const roster = [{ name: 'Star Out', gp: 10, mpg: 36, ppg: 30 }, { name: 'Half Season', gp: 5, mpg: 30, ppg: 20 }, { name: 'Role One', gp: 10, mpg: 30, ppg: 12 },
       { name: 'Role Two', gp: 10, mpg: 20, ppg: 8 }, { name: 'Bench Guy', gp: 10, mpg: 10, ppg: 4 }, { name: 'Big Three', gp: 10, mpg: 34, ppg: 22 }];
     const inj = [{ sport: 'nba', team: T, player: 'Star Out', status: 'out', source: 't' }, { sport: 'nba', team: T, player: 'Half Season', status: 'questionable', source: 't' }];
     const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } }); const p2 = await ctx2.newPage();
+    await pin(p2, ['nbaroles.json', 'injuries.json']);
     await p2.route('**/nbaroles.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ updated: 'x', teams: { [T]: roster } }) }));
     await p2.route('**/injuries.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ updated: '2026-11-18T00:00:00Z', injuries: inj }) }));
     await p2.goto(BASE); await p2.waitForFunction(() => window.__lottos && window.SB && SB.firstRender);

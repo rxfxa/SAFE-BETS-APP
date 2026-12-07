@@ -222,7 +222,7 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
   - The runs themselves stay daily (picks need it). Each scheduled run replies in one line, plus a second line only when something needs the owner (a failed step, test or publish; a picked player out or questionable; an unverified team).
   - The details go to .work/digest/<date>-picks.md and <date>-research.md (not committed).
   - The nightly run sends a short 2-day digest when the last one is 2+ days old, then updates the date below.
-  - Last owner digest: 2026-12-04.
+  - Last owner digest: 2026-12-06.
 - **Honest numbers:** never "guaranteed", never treat 90% as certain, never claim a loss is "due". Show model estimates as estimates, label small samples, and don't invent stats.
 - **Research for real:** verify with a second source where possible, and say what couldn't be verified.
 - **500,000 runs** for any simulation. Swap legs on parlays.
@@ -237,7 +237,7 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
   - Commit and push work when done; the stop hook insists.
 
 ## Open items
-- **Game feed frozen since 2026-12-03 16:59 UTC:** the hourly task "FirstMove hourly games refresh" finds no sports data tool (`fetch_sports_data`) in its runs, so it skips and publishes nothing, yet each run shows SUCCEEDED (its Dec 5 06:55 UTC run log says so). New games, prices and finals in data.json stay frozen until it is fixed (still frozen on the Dec 5 nightly: live data.json sha f8bc036f). Picks are built on stale prices (Dec 5: the Pistons moneyline was priced before Cunningham was ruled out), and only the feed's teams get injury checks and last-4 box scores. The owner was asked on Dec 4 and told again on Dec 5; the task is not ours to change without their OK (options: give the task its sports data connector again, or build data.json another way).
+- **Game feed frozen since 2026-12-03 16:59 UTC:** the hourly task "FirstMove hourly games refresh" finds no sports data tool (`fetch_sports_data`) in its runs, so it skips and publishes nothing, yet each run shows SUCCEEDED (its Dec 5 06:55 UTC run log says so). New games, prices and finals in data.json stay frozen until it is fixed (still frozen on the Dec 6 nightly: live data.json sha f8bc036f). Picks are built on stale prices (Dec 5: the Pistons moneyline was priced before Cunningham was ruled out), and only the feed's teams get injury checks and last-4 box scores. The owner was asked on Dec 4 and told again on Dec 5 and 6; the task is not ours to change without their OK (options: give the task its sports data connector again, or build data.json another way).
 - **Polymarket wallet:** not saved in Settings, so the weekly report can't sync positions. Only the owner can add it.
 - **Polymarket parlays:** Weekly Plan's builder can miss the SAFE / COIN targets even when there are enough strong legs (it would need a redesign). tests/plan.test.mjs ("SAFE lands in 60-89%") pins the feed and Polymarket but reads the live injuries.json, so it flips with each day's injury file: 2026-11-27 night it measured 59.9% (fail); with that slate's own Nov 18 injury fixture 56%, with no injuries 57.7%, with the Nov 25-26 files 61%. Either fix the builder or pin injuries.json in the test (it would then fail until the builder is fixed): the owner's call.
 - **Search box:** does nothing on most module tabs.
@@ -251,8 +251,8 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
   - season.json lacks full names for a few college teams (ALB, RGV, WES).
   - A traded player shows one row per team.
   - insights.js could share its season index (`__insights.needSeason`) with builder.js; both work without it.
-- **Body Clock:** the next Monday game (DAL @ SEA, Dec 7) is in the feed but not priced yet (ESPN: SEA -6.5, total 51.5; the feed is frozen, see above); its model numbers and parlays appear once the feed prices it (the feed's NFL games carry a win chance only, so total legs stay out).
-- **Player form window:** playerform_merge.py keeps unresearched entries only 3 days, and nba_last4.py refreshes only the feed's teams, so with the feed frozen it shrank from 937 to 615 entries on Dec 5 (9 teams whose box scores date from Dec 1 dropped). It refills once the feed has those teams' games again.
+- **Body Clock:** the next Monday game (DAL @ SEA, Dec 7) is in the feed but not priced yet (ESPN on Dec 6: SEA -7, total 51.5; the feed is frozen, see above); its model numbers and parlays appear once the feed prices it (the feed's NFL games carry a win chance only, so total legs stay out).
+- **Player form window:** playerform_merge.py keeps unresearched entries only 3 days, and nba_last4.py refreshes only the feed's teams, so with the feed frozen it shrank from 937 to 615 entries on Dec 5 (9 teams whose box scores date from Dec 1 dropped); it refilled to 891 on Dec 6 when the feed's Sunday slate (14 teams) came round.
 - **Stacks on later days:** nba_last4.py runs for today's teams only, so the Fantasy stack card on another day (it showed Sunday on Dec 4) says "last games not found" for every leg.
 - **Missed runs:** this session's worker was down from Nov 29 to Dec 1, so 10 scheduled runs queued up and fired together on Dec 1 evening (Los Angeles). They were replaced by one catch-up: grading, data, Wednesday's picks, research scripts, the weekly report, one nightly save. Team form research was left to the next 7:32 AM run. No picks were saved for Nov 29 - Dec 1.
 - **Disk:** the session has a fixed disk allowance. Research agents leave large downloads in the scratchpad (27 GB by Nov 28, when a test failed with "no space left on device"). Delete old scratch downloads now and then (`find <scratchpad>/<dir> -type f -size +1M -delete` on folders from earlier days).
@@ -261,6 +261,11 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
 - **Keyboard access:** on phones the menu is a closed drawer now, so content comes first. On desktop the sidebar's ~30 items still come before the page: a skip link would fix that.
 
 ## Change log
+- 2026-12-06 nightly save: 7 commits, the scheduled runs.
+  - 3:47 AM: graded 299 parlays across 8 saved days (126 won; 22 games that left the feed settled on ESPN finals). Saturday's My Parlay Picks: 0 of 8 won, 1 waiting (the 10-leg mix broke only on Leipzig +1.5, NBA props only on Camara 10+, underdogs 3 only on the Pistons). Sunday's picks built on the frozen feed (7 NBA, 12 NFL, 18 soccer games); 2 agents checked all 14 NBA teams' injuries against a second source (no picked player listed). Published v275.
+  - 7:32 AM: 139 teams' form (137 verified; form.json 246 teams, 12 soft streaks); no player needed research beyond box scores (all had 3+ recent games); injury re-check unchanged. Kessler 12+ pts (NBA props) went 0 of 4 in his last 4. Published v276.
+  - Sunday 8:17 PM weekly report: nothing tracked for the week of Nov 30, no wallet (reports/2026-11-30).
+  - Scratchpad downloads cleared (25 GB to 15 GB; disk 4.3 GB free to 14 GB). Nightly suite: running at commit time; live app = repo. 2-day digest sent.
 - 2026-12-05 nightly save: 5 commits, the scheduled runs.
   - 3:47 AM: graded 278 parlays across 7 saved days (120 won; 12 games that left the feed settled on ESPN finals). Friday's My Parlay Picks: 1 won (NBA props 4), 5 lost, 2 waiting on college receiving legs. Saturday's picks built on the frozen feed (only BOS @ DET and MEM @ POR in it); those 4 teams' injuries checked (no picked player listed). Published v273.
   - 7:32 AM: 216 teams' form (205 verified; form.json 282 teams, 14 soft streaks); 4 players researched (Durant, Bane pts / reb, W. Carter Jr.), all verified; injury re-check (Cunningham out after the Pistons moneyline was priced; no picked player listed). Published v274.

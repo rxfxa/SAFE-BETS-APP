@@ -15,8 +15,10 @@
    with game pace and team shooting shocks; sd: points .28x+3, rebounds .35x+1.2, assists .40x+1.0.
    SLIP RULES: total legs 9-24 in steps of 3; each game gives at most 3 legs; a game with player props always has a
    player from each team; one leg per player and one per market type per game; the three main tiers share no legs.
-   BUILDER: start from legs nearest the per-leg target q = target^(1/N), then swap legs one at a time (same game, same
-   slot rules) until the product of working chances sits inside the tier's range.
+   BUILDER: each game offers packs of 2-3 legs that keep the slip rules; a search over all games (dynamic programming on the
+   leg count and the product of working chances) takes one pack or none per game, for the product nearest the target inside
+   the tier's range (near ties: legs nearest the per-leg target q = target^(1/N), points props first). When the target is out
+   of reach it takes the strongest slip the rules allow. 20,000 joint simulations check it, re-aimed up to twice.
    SIMULATOR: 500,000 joint runs. Margin sports (NBA/NFL/NCAAF) draw the game from the engine's 100,000 simulations, soccer
    and NHL from the exact score grid, so lines and props in the same game move together; market-only legs are drawn alone.
    STORAGE: tracked slips → artifact database "slips" (owner/editors) or this browser. Polymarket account: wallet address
@@ -199,47 +201,111 @@ function startLegs(byG, cost, N, keep) {
 // ---------------- builder: hit-rate targets ----------------
 // the owner prefers points props over rebounds / assists: a small bonus in leg choice (prices are untouched)
 const PTS_PREF = 0.08, pref = c => (c.kind === 'prop' && c.stat === 'pts' ? PTS_PREF : 0);
-function buildTarget(C, tier, N, exclude, keep) {
-  const [lo, hi] = tier.range, tgt = tier.target, q = Math.pow(tgt, 1 / N);
-  const pool = C.filter(c => !(exclude && exclude.has(legId(c))) && c.ps > 0.05 && c.ps < 0.985);
-  const byG = new Map(); for (const c of pool) { if (!byG.has(c.pg.slug)) byG.set(c.pg.slug, []); byG.get(c.pg.slug).push(c); }
-  const { legs, pinned } = startLegs(byG, c => Math.abs(Math.log(c.ps / q)) - pref(c), N, keep);
-  // swap legs (same game, same rules; never one the user kept) until the product sits in the range, closest to the target
-  const prod = () => legs.reduce((s, c) => s * c.ps, 1);
-  const okSwap = (old, nw) => {
-    if (legs.includes(nw) || nw.pg.slug !== old.pg.slug) return false;
-    const same = legs.filter(c => c !== old && c.pg.slug === nw.pg.slug);
-    if (same.some(c => mktOf(c) === mktOf(nw))) return false;
-    const props = same.filter(c => c.kind === 'prop').concat(nw.kind === 'prop' ? [nw] : []);
-    if (props.length && new Set(props.map(c => c.side)).size < 2) return false; // keep a player from each team
-    return true;
+// A slip is built game by game. Each game offers "packs": sets of 2-3 of its legs that keep the slip rules (one per player or
+// market, a player from each team when there are props). A search over all games (dynamic programming on the number of legs and
+// the slip's working chance) then takes one pack or none from each game, so a strong leg in any game can be used.
+// One game's packs come from its useful legs: each market's two legs nearest the per-leg target plus its strongest leg, and
+// (with no kept legs) the game lines and each team's 4 best-fitting players plus its strongest. pins = legs kept after ✖:
+// every pack holds them.
+function gamePacks(cs, cost, pins) {
+  const by = new Map(); for (const c of cs) { const k = mktOf(c); if (!by.has(k)) by.set(k, []); by.get(k).push(c); }
+  const pinK = new Set(pins.map(mktOf));
+  let M = [...by.entries()].filter(([k]) => !pinK.has(k)).map(([, a]) => {
+    a.sort((x, y) => cost(x) - cost(y)); const top = a.reduce((m, c) => (c.ps > m.ps ? c : m)), legs = a.slice(0, 2); if (!legs.includes(top)) legs.push(top);
+    return { legs, side: a[0].kind === 'prop' ? a[0].side : null, fit: cost(a[0]), top: top.ps }; });
+  if (!pins.length) {
+    const team = side => { const a = M.filter(m => m.side === side), s = a.slice().sort((x, y) => x.fit - y.fit).slice(0, 4), t = a.reduce((m, x) => (!m || x.top > m.top ? x : m), null);
+      if (t && !s.includes(t)) s.push(t); return s; };
+    M = M.filter(m => !m.side).concat(team('home'), team('away'));
+  }
+  const out = [], legs = pins.slice();
+  let s0 = 0, c0 = 0, h0 = 0, a0 = 0; for (const c of pins) { s0 += Math.log(c.ps); c0 += cost(c); if (c.kind === 'prop') { if (c.side === 'home') h0++; else a0++; } }
+  const rec = (i, s, cst, h, a) => {
+    if (legs.length >= 2 && (h + a === 0 || (h > 0 && a > 0))) out.push({ legs: legs.slice(), k: legs.length, s, cost: cst });
+    if (legs.length === 3) return;
+    for (let j = i; j < M.length; j++) { const m = M[j];
+      for (const c of m.legs) { legs.push(c); rec(j + 1, s + Math.log(c.ps), cst + cost(c), h + (m.side === 'home' ? 1 : 0), a + (m.side === 'away' ? 1 : 0)); legs.pop(); } }
   };
-  for (let it = 0; it < 4 * N && legs.length; it++) {
-    const P = prod(); if (P >= lo && P <= hi && Math.abs(Math.log(P / tgt)) < 0.35) break;
-    const up = P < tgt; let best = null;
-    for (const old of legs) {
-      if (pinned.has(old)) continue;
-      for (const nw of byG.get(old.pg.slug) || []) {
-        if (up ? nw.ps <= old.ps : nw.ps >= old.ps) continue;
-        if (!okSwap(old, nw)) continue;
-        const P2 = P / old.ps * nw.ps, gain = Math.abs(Math.log(P / tgt)) - Math.abs(Math.log(P2 / tgt));
-        if (gain > 1e-9 && (!best || gain > best.gain)) best = { old, nw, gain };
+  rec(0, s0, c0, h0, a0);
+  return out;
+}
+// One pack or none per game (games with kept legs must be used), exactly N legs, the product of working chances nearest the
+// target and inside the range. Cells hold (legs, chance bucket) and keep the pack set with the lowest cost (legs nearest the
+// per-leg target, points props first). Among slips within 5% of the target (or the nearest one) the lowest cost wins.
+function packSearch(G, N, lt, sLo, sHi) {
+  const w = Math.max(0.005, -sLo / 80), B = Math.ceil(-sLo / w) + 2, SZ = (N + 1) * B, bk = s => Math.min(B - 1, Math.max(0, Math.floor(-s / w)));
+  let cs = new Float64Array(SZ).fill(NaN), cc = new Float64Array(SZ); cs[0] = 0;
+  const layers = [];
+  for (const g of G) {
+    const best = new Map();
+    g.packs.forEach((p, i) => { if (p.s < sLo) return; const key = p.k * B + bk(p.s), o = best.get(key); if (o == null || p.cost < g.packs[o].cost) best.set(key, i); });
+    const opts = [...best.values()].map(i => g.packs[i]);
+    const ns = new Float64Array(SZ).fill(NaN), nc = new Float64Array(SZ), from = new Int32Array(SZ).fill(-1), via = new Array(SZ).fill(null);
+    if (!g.forced) for (let i = 0; i < SZ; i++) if (cs[i] === cs[i]) { ns[i] = cs[i]; nc[i] = cc[i]; from[i] = i; }
+    for (let i = 0; i < SZ; i++) {
+      const s = cs[i]; if (s !== s) continue; const n = (i / B) | 0;
+      for (const p of opts) {
+        const n2 = n + p.k, s2 = s + p.s; if (n2 > N || s2 < sLo) continue;
+        const j = n2 * B + bk(s2), c2 = cc[i] + p.cost;
+        if (ns[j] !== ns[j] || c2 < nc[j] - 1e-12 || (c2 < nc[j] + 1e-12 && s2 > ns[j])) { ns[j] = s2; nc[j] = c2; from[j] = i; via[j] = p; }
       }
     }
-    if (!best) break;
-    legs[legs.indexOf(best.old)] = best.nw;
+    layers.push({ from, via }); cs = ns; cc = nc;
   }
-  const P = prod();
+  const cells = []; for (let b = 0; b < B; b++) { const j = N * B + b; if (cs[j] === cs[j]) cells.push({ j, s: cs[j], c: cc[j], d: Math.abs(cs[j] - lt) }); }
+  if (!cells.length) return null;
+  const inR = cells.filter(x => x.s <= sHi + 1e-12);
+  let pick;
+  if (inR.length) { const win = Math.max(Math.min(...inR.map(x => x.d)), 0.05); pick = inR.filter(x => x.d <= win + 1e-12).sort((a, b) => a.c - b.c || a.d - b.d)[0]; }
+  else pick = cells.sort((a, b) => a.s - b.s)[0];  // every slip is above the range: the least likely one
+  const legs = []; let j = pick.j;
+  for (let l = layers.length - 1; l >= 0; l--) { const L = layers[l]; if (L.via[j]) legs.push(...L.via[j].legs); j = L.from[j]; }
+  return legs;
+}
+// the strongest slip the rules allow (exact: each game's strongest pack of 2 and of 3 legs); short of N when legs run out
+function strongest(G, N) {
+  let cs = new Array(N + 1).fill(null); cs[0] = { s: 0, c: 0 };
+  const layers = [];
+  for (const g of G) {
+    const top = {}; for (const p of g.packs) { const o = top[p.k]; if (!o || p.s > o.s + 1e-12 || (p.s > o.s - 1e-12 && p.cost < o.cost)) top[p.k] = p; }
+    const ns = g.forced ? new Array(N + 1).fill(null) : cs.map((x, n) => x && { ...x, from: n, via: null });
+    cs.forEach((x, n) => { if (!x) return; for (const p of Object.values(top)) { const n2 = n + p.k; if (n2 > N) continue; const s2 = x.s + p.s, c2 = x.c + p.cost, o = ns[n2];
+      if (!o || s2 > o.s + 1e-12 || (s2 > o.s - 1e-12 && c2 < o.c)) ns[n2] = { s: s2, c: c2, from: n, via: p }; } });
+    layers.push(ns); cs = ns;
+  }
+  let n = N; while (n > 0 && !cs[n]) n--;
+  const legs = []; let k = n;
+  for (let l = layers.length - 1; l >= 0 && k > 0; l--) { const x = layers[l][k]; if (x.via) legs.push(...x.via.legs); k = x.from; }
+  return { legs, s: cs[n] ? cs[n].s : 0, n };
+}
+function buildTarget(C, tier, N, exclude, keep) {
+  const [lo, hi] = tier.range, tgt = tier.target, q = Math.pow(tgt, 1 / N), lt = Math.log(tgt);
+  const pool = C.filter(c => !(exclude && exclude.has(legId(c))) && c.ps > 0.05 && c.ps < 0.985);
+  const byG = new Map(); for (const c of pool) { if (!byG.has(c.pg.slug)) byG.set(c.pg.slug, []); byG.get(c.pg.slug).push(c); }
+  const cost = c => Math.abs(Math.log(c.ps / q)) - pref(c), ids = new Set(keep ? keep.ids : []), G = [];
+  for (const cs of byG.values()) {
+    // a game with kept legs must hold them; if they can't keep the rules any more (e.g. a lone team's prop) the game is let go
+    const pins = cs.filter(c => ids.has(legId(c))); let packs = pins.length ? gamePacks(cs, cost, pins) : [];
+    const forced = packs.length > 0; if (!forced) packs = gamePacks(cs, cost, []);
+    if (packs.length) G.push({ packs, forced });
+  }
+  const top = strongest(G, N);
+  // the target out of reach: the strongest slip is the nearest one; else the slip nearest the target, inside the range
+  const legs = top.n === N && top.s > lt + 1e-9 ? packSearch(G, N, lt, Math.log(lo), Math.log(hi)) || top.legs : top.legs;
+  const P = legs.reduce((s, c) => s * c.ps, 1);
   return { legs, short: Math.max(0, N - legs.length), games: new Set(legs.map(c => c.pg.slug)).size, est: P, inRange: legs.length === N && P >= lo && P <= hi };
 }
 
-// legs in the same game move together, so the slip hits more often than the product says: build, simulate, re-aim once
+// legs in the same game move together and the model can sit above the working chance, so the slip's simulated hit differs from
+// the product: build, simulate, and re-aim by that ratio (up to twice) while the simulation is outside the range
 function buildBest(C, t, N, ex, seed, keep) {
-  let S = buildTarget(C, t, N, ex, keep); S.quick = S.legs.length ? simulate(S.legs, QUICK, seed).hit : 0;
-  if (S.legs.length === N && S.quick > 0 && (S.quick < t.range[0] || S.quick > t.range[1])) {
-    const f = S.est / S.quick, t2 = { ...t, target: t.target * f, range: [t.range[0] * f, t.range[1] * f] };
-    const S2 = buildTarget(C, t2, N, ex, keep); S2.quick = S2.legs.length ? simulate(S2.legs, QUICK, seed).hit : 0;
-    if (S2.legs.length === N && Math.abs(Math.log(S2.quick / t.target)) < Math.abs(Math.log(S.quick / t.target))) S = S2;
+  const run = tt => { const S = buildTarget(C, tt, N, ex, keep); S.quick = S.legs.length ? simulate(S.legs, QUICK, seed).hit : 0; return S; };
+  const inR = S => S.legs.length === N && S.quick >= t.range[0] && S.quick <= t.range[1], far = S => Math.abs(Math.log(Math.max(S.quick, 1e-9) / t.target));
+  let S = run(t), cur = S;
+  for (let i = 0; i < 2 && cur.legs.length === N && cur.quick > 0 && !inR(cur); i++) {
+    const f = cur.est / cur.quick, t2 = { ...t, target: t.target * f, range: [t.range[0] * f, t.range[1] * f] };
+    cur = run(t2);
+    if (cur.legs.length === N && ((inR(cur) && !inR(S)) || (inR(cur) === inR(S) && far(cur) < far(S)))) S = cur;
   }
   // legs that strong the builder could actually use: in its pool (not in another slip, under 98.5¢), one per market per game,
   // at most 3 a game, and props only where both teams have one

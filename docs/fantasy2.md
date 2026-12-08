@@ -39,6 +39,8 @@ an estimate; small samples are labelled; never "guaranteed", "lock" or "due".
 - **injuries.json** (the daily injury report; statuses out | doubtful | questionable | day-to-day | probable; team abbrs in
   the feed's convention).
 - **data.json** (the game feed, frozen since 2026-12-03): only to attach a feed game id (`gid`) when the game is in it.
+- **polymarket.json** (tools/polymarket_fetch.py; `--pm` to point elsewhere): Gamma's start time and team names for each
+  Polymarket game, so a pick is matched to the feed game by its start (within 6 hours) rather than the slug's date alone.
 - **Polymarket Data API v2** (public, `https://data-api.polymarket.com/v2/...`; v1 is retired and answers 410). OpenAPI saved
   at the path given in the task. Endpoints used: `leaderboard` (params `time_period`, `category`, `sort_by`, `limit`,
   `cursor`: read the OpenAPI for the exact values), `user-stats?user=`, `positions?user=&status=CLOSED|OPEN&...`
@@ -97,17 +99,23 @@ WSH→WAS), the same map tools/recs.mjs uses to grade.
       "record": { "n": 212, "won": 131, "lost": 81, "cost": 400000, "pnl": 52000, "roi": 0.13,
                   "leagues": { "nba": 90, "nfl": 60, "soccer": 40, "nhl": 22 } },   // settled sports positions in our leagues
       "open": [ { "title": "Celtics vs. Hawks", "outcome": "Celtics", "avg": 0.55, "now": 0.58, "stake": "$10k-50k",
-                  "league": "nba", "end": "2026-12-08", "url": "https://polymarket.com/event/<event_slug>", "gid": null } ],
-      "combos": [ { "legs": [ { "title": "...", "outcome": "..." } ], "avg": 0.21, "stake": "$1k-10k", "url": "..." } ],
+                  "league": "nba", "end": "2026-12-08", "url": "https://polymarket.com/event/<event_slug>",
+                  "market": "ml", "side": "away", "line": null, "date": "2026-12-08", "start": "ISO or null",
+                  "home": "Hawks", "away": "Celtics", "gid": "nba-ATL-BOS-2026-12-09 or null", "key": "A or null" } ],
+      "combos": [ { "legs": [ { "title": "...", "outcome": "...", "market": "total", "side": "over", "line": 2.5, "gid": "...",
+                                "key": "O2.5", "res": null, ... } ], "avg": 0.21, "stake": "$1k-10k", "url": "...", "end": "..." } ],
       "why": "212 settled sports bets in our leagues, 62% won, +13% on money staked" } ],
   "excluded": { "marketMakers": 18, "fewBets": 9, "losing": 6, "otherSports": 4 },   // why leaderboard names were left out
   "copy": [                             // consensus: the same side held by 2+ followed bettors
     { "title": "...", "outcome": "...", "league": "nba", "holders": ["name1", "name2"], "avg": 0.55, "now": 0.58,
-      "url": "...", "gid": null, "key": null } ],
+      "url": "...", "market": "ml", "side": "home", "line": null, "gid": null, "key": null, ... } ],
   "tracked": {                          // our own record of followed bettors' picks since we started following
-    "since": "2026-12-08", "picks": [ { "day": "2026-12-08", "wallet": "0x...", "name": "...", "title": "...",
-      "outcome": "...", "price": 0.55, "res": null } ],                    // res: true | false | null (open)
-    "byBettor": { "0x...": { "n": 0, "won": 0, "lost": 0 } } },
+    "since": "2026-12-08", "picks": [ { "day": "2026-12-08", "kind": "single", "wallet": "0x...", "name": "...",
+      "title": "...", "outcome": "...", "price": 0.55, "res": null, "market": "ml", "side": "home", ... },
+      { "kind": "combo", "title": "2-leg Polymarket parlay: ...", "outcome": "All legs", "price": 0.3, "legs": [ ... ], ... } ],
+                                        // res: true | false | 'void' (resolved 50-50: `pay` is the payout share) | null (open)
+    "byBettor": { "0x...": { "n": 0, "won": 0, "lost": 0, "void": 0, "staked": 0, "returned": 0,
+                             "combos": { "n": 0, "won": 0, "lost": 0, "void": 0, "staked": 0, "returned": 0 } } } },
   "notes": [ "..." ]                    // honest limits shown on the tab
 }
 ```
@@ -118,7 +126,26 @@ Fields the tool also writes and the tab reads (beyond the shape above):
   bet"), `hits.season` (all games), `hits.bench` (null on role lines), `boost.hits`.
 - `players[k].status` (the injury report's status; a player can be listed `out` when he is in `plays` only).
 - `bettors[].record.since` (the first settled position counted, when the pages were cut); open and tracked picks also carry
-  `cond`, `oi`, `league`, `end`, `url`; `copy[]` carries `against` and `end`; combo legs carry `url`.
+  `cond`, `oi`, `league`, `end`, `url`; `copy[]` carries `against`, `end`, `cond` and `oi`; combo legs carry `url`, `cond`, `oi`
+  and `res`.
+- **What each pick is** (open picks, combo legs, copy entries and tracked singles; the Parlay Checker reads these):
+  - `market`: ml | spread | total | prop | other ("No" on a soccer win or a draw is `other`, a double chance; soccer's both
+    teams to score, the market slug's `-btts`, is `other` with key BTTS / BTTSN). The kind comes from the market's own slug
+    as it is: `-btts`, `-halftime-result`, `-first-to-score` and the like are never read as a moneyline, and outcome order
+    decides a two-way moneyline's side only when the outcome is a name (never Yes / No);
+  - `side`: home | away | draw | over | under, the player for a yes / no player prop, or null;
+  - `line`: the spread signed for the side held (Bucks -2.5, the other side +2.5), the total, or the prop line;
+  - `date` (the slug's game date), `start` (the feed game's, else Gamma's, else null), `home` / `away` (the team names as
+    the market names them, in the feed's orientation when it matched), `player` / `stat` on props;
+  - `gid`: the feed game by a strict match, mirroring sharp.js's `matchGame` / `sideFit` (same sport; one team identified
+    by its abbreviation, full name, or a nickname whose abbreviation's letters run through the feed's full name, the other
+    at least by a nickname or a 5+ letter word; Gamma's start within 6 hours, else the slug's date is the game's Eastern or
+    Los Angeles date for US sports, UTC or Eastern for soccer; a tie between two games, or both ways round, is no match);
+  - `key`: the engine's market key when the pick is exactly one of its markets (index.html `marketsFor`): H / A / D,
+    DC1X / DCX2 / DC12, BTTS / BTTSN, soccer and NHL H2 / A2 (-1.5), soccer H+1.5 / A+1.5, NBA / NFL / college win-by lines on the ladder
+    (H5.5, H9.5, H14.5 / 3.5, 7.5, 13.5 / 6.5, 10.5, 16.5), soccer totals O0.5-O4.5 / U1.5-U4.5 and NHL O3.5-5.5 / U5.5-7.5;
+    null otherwise (an off-ladder spread, an NBA / NFL / college total, whose engine lines follow each game's model, a
+    prop, or no `gid`).
 - `excluded.unread`: leaderboard names whose records couldn't be read, including an account with no all-time profit figure
   (only when nonzero).
 - Leg keys in recs.json: `P:<namekey>-<stat>~<gid>:<line>`, where the gid may be `espn:<id>` (split on the last `:`).
@@ -175,13 +202,23 @@ tags: "season high" (his season-high points), "off the bench", "double-double", 
 - keep up to 12, best roi first among those with 50+ settled bets, then the rest;
 - `name`: their public username; a default wallet-style username ("0x...-<digits>") shows as a short wallet "0x2c33…0563";
   `profile` is always their public Polymarket profile link; `x` only when their profile lists one;
-- `open`: their open positions on markets in our leagues ending within 3 days (largest first, 8 max), stake as a bucket
-  (under $1k, $1k-10k, $10k-50k, $50k+), never the exact amount; `gid` when the game is in data.json;
-- `combos`: their open combo positions (Polymarket parlays) in our leagues, if any.
+- `open`: their open positions on games in our leagues today or tomorrow (the Los Angeles day of the game's start, else
+  the slug's date; largest first, 8 max), stake as a bucket (under $1k, $1k-10k, $10k-50k, $50k+), never the exact amount;
+  `gid` when the game is in data.json;
+- `combos`: their backed ("Yes") open combo positions (Polymarket parlays) with every leg in our leagues and every open leg
+  on a game today or tomorrow, if any.
 - **We copy only what they hold publicly on Polymarket; we never claim a pick they didn't make, never use paid or private
   picks, and never place bets.** Notes on the tab say past profit doesn't make the next pick safe.
-- `tracked`: carried over from the previous fantasy2.json (read it before writing); today's open picks are added once
-  (wallet + market + outcome); open ones are settled from their position status or `resolutions` (won / lost); 30 days kept.
+- `tracked`: carried over from the previous fantasy2.json (read it before writing); today's open picks (`kind` single) and
+  backed combos (`kind` combo, each leg with what it is) are added once (wallet + market + outcome); open ones are settled
+  from their position status or `resolutions` (batched, 20 ids a request): won / lost, or `void` when a market resolved
+  50-50 (a single returns its payout share, `pay`). A combo wins only when every leg won; a void leg comes off (a combo whose
+  legs all went void returns its price); one lost leg loses it. 30 days kept. A settled pick keeps only `day`, `kind`,
+  `wallet`, `name`, `title`, `outcome`, `price`, `res`, `pay`, `end`, `cond`, `oi` (a combo's legs: `title`, `outcome`,
+  `res`): what its record and result read, so 30 days of tracking don't crowd the lines out of the 300 KB budget.
+- `tracked.byBettor`: `n` / `won` / `lost` / `void` count singles; `staked` / `returned` count one share of every settled
+  single and combo (staked at its price, returned 1 if won, 0 if lost, `pay` for a void single, the price for a void
+  combo); `combos` holds the same for the parlays alone.
 
 **X / Reddit / Action Network / Pikkit / Covers** are blocked in this environment, and self-posted records can't be verified:
 `notes` says the bettor list comes only from Polymarket's public records.
@@ -224,7 +261,11 @@ the usual blurred preview (tiers.js handles that by NEED).
   --out <tmp>` and checks: bench detection (first 5 rows = starts), hit counts recomputed independently from the saved box
   scores, `asOf` < `day`, no out / doubtful player in a parlay, parlay rules (one per player, ≤ 2 a game, no two teammates on
   one stat), p in (0,1) and fair odds consistent with p, bettors' exclusions applied, names / profile links present, stakes
-  bucketed, tracked picks carried over and settled, no secrets; also a minutes-down next-man-up case, dotted names, Retry-After
+  bucketed, tracked picks carried over and settled, no secrets; what each pick is (market, side, signed line, feed game id
+  and engine key against hand-worked expectations), strict matching (a lookalike team, one side alone, a bare college
+  nickname, another day or sport, and ties don't match), both teams to score and other markets of their own never read as a
+  moneyline, today / tomorrow only, tracked combos settled won / lost / with a void leg, a void single, byBettor money
+  recomputed, settled picks kept slim (160 more settled picks don't thin the lines); also a minutes-down next-man-up case, dotted names, Retry-After
   dates and the give-up, `--replay` writing the box-score cache, and the cache format byte for byte against
   tools/leg_pairs.py's own `extract`.
 - tests/fantasy2.test.mjs (harness, 390 and 1280 px), on the tool's own offline output (the tool test keeps it byte for

@@ -1,5 +1,6 @@
 // Track record of every parlay the app recommends.
-//   node tools/recs.mjs snapshot   save today's parlays (My Parlay Picks, Fantasy, NBA Props tickets, stacks, upsets, patterns)
+//   node tools/recs.mjs snapshot   save today's parlays (My Parlay Picks, Fantasy, NBA Props tickets, stacks, upsets, patterns) and the
+//                                  Parlay Checker's next-day parlays
 //   node tools/recs.mjs grade      grade every saved day not fully graded yet: game legs from final scores (the app's own
 //                                  settle rules on data.json; a game that has left the feed, e.g. after a skipped run, is
 //                                  settled on ESPN's final score, see tools/espn_scores.mjs, and its legs say via: 'ESPN'),
@@ -9,10 +10,13 @@
 // start, player?, res, actual}]}]}]} (last 30 days kept). Run snapshot after make_picks in the 3:47 AM run, grade before it.
 // snapshot also saves Fantasy 2.0's parlays (fantasy2.json, tools/fantasy2.py) as tab 'fantasy2' for that file's day
 // (skipped when the file is for a day already past); `snapshot --only fantasy2` saves just those, without the browser.
+// It then opens the Parlay Checker (checker.js) and saves its next-day parlays (window.__checker.cards(), feed games only) as
+// tab 'nextday' under window.__checker.day, unless the checker skipped them or has none. The merges are tools/recs_merge.mjs.
 // NBA player legs grade pts / reb / ast and the sums pra / pr (tools/nba_grade.mjs); a gid 'espn:<eventId>' (a game the feed
 // doesn't carry) reads that ESPN game directly.
 // For tests: RECS_FILE (the recs.json to read and write), F2_FILE (the fantasy2.json), RECS_TODAY (today, YYYY-MM-DD, Los
-// Angeles), RECS_ESPN_DIR (saved ESPN responses, scoreboard-YYYYMMDD.json / summary-<id>.json: nothing is fetched).
+// Angeles), RECS_ESPN_DIR (saved ESPN responses, scoreboard-YYYYMMDD.json / summary-<id>.json: nothing is fetched),
+// RECS_INIT (a script run in the page before the app, e.g. a stand-in window.__checker).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,6 +28,7 @@ import { execFileSync } from 'node:child_process';
 import { espnFinals } from './espn_scores.mjs';
 import { gradeFromSeason, parlayResult, settle } from './season_grade.mjs';
 import { gradeNbaLeg, f2Parlays } from './nba_grade.mjs';
+import { mergeTab, mergeSnapshot, nextDayParlays } from './recs_merge.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MODE = process.argv[2] || 'snapshot', OUT = process.env.RECS_FILE ? path.resolve(process.env.RECS_FILE) : path.join(ROOT, 'recs.json');
 const ONLY = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
@@ -40,20 +45,13 @@ await new Promise(r => server.listen(0, '127.0.0.1', r));
 const BASE = `http://127.0.0.1:${server.address().port}/index.html`;
 let recs = { updated: null, days: [] };
 try { recs = JSON.parse(fs.readFileSync(OUT, 'utf8')); if (!Array.isArray(recs.days)) recs.days = []; } catch (e) {}
-// one tab's parlays for one day: graded ones stay, the tab's pending ones are replaced, other tabs are untouched
-function mergeDay(day, keep, tab) {
-  const old = recs.days.find(d => d.day === day);
-  if (old) old.parlays = old.parlays.filter(P => P.result !== 'pending' || P.tab !== tab).concat(keep.filter(c => !old.parlays.some(P => P.id === c.id && P.result !== 'pending')));
-  else recs.days.push({ day, made: new Date().toISOString(), parlays: keep });
-  recs.days = recs.days.sort((a, b) => (a.day < b.day ? -1 : 1)).slice(-30);
-}
 // Fantasy 2.0's parlays for fantasy2.json's own day (a file left over from a day already past is not saved again)
 function snapF2() {
   let f2 = null; try { f2 = JSON.parse(fs.readFileSync(F2_FILE, 'utf8')); } catch (e) { console.log('fantasy2: no fantasy2.json, nothing saved'); return; }
   if (!f2.day || f2.day < todayLA()) { console.log(`fantasy2: the file is for ${f2.day}, before today (${todayLA()}): not saved`); return; }
   const keep = f2Parlays(f2);
   if (!keep.length) { console.log(`fantasy2 ${f2.day}: no parlays`); return; }
-  mergeDay(f2.day, keep, 'fantasy2');
+  mergeTab(recs, f2.day, keep, 'fantasy2');
   console.log(`snapshot fantasy2 ${f2.day}: ${keep.length} parlays (${keep.map(P => P.id).join(', ')})`);
 }
 if (MODE === 'snapshot' && ONLY === 'fantasy2') {
@@ -63,15 +61,21 @@ const browser = await chromium.launch();
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
+if (process.env.RECS_INIT) await page.addInitScript({ path: path.resolve(process.env.RECS_INIT) });
 const ready = () => page.waitForFunction(() => window.SB && SB.firstRender && window.__fm2, null, { timeout: 120000 });
 let code = 0;
 try {
   await page.goto(BASE); await ready();
   if (MODE === 'snapshot') {
+    // the facts each leg needs for grading later: the feed game's sport, competition, teams and start; a player leg's player
+    await page.evaluate(() => { const F = __fm2;
+      window.__recsFacts = L => { const g = SB.gameById(L.gid) || {}; const o = { gid: L.gid, key: L.key, label: L.label, p: +(+L.p || 0).toFixed(4), sport: g.sport || L.sport, comp: g.comp, home: g.home && g.home.abbr, away: g.away && g.away.abbr, start: g.start };
+        if (/^[PU]:/.test(L.key)) { const id = L.key.split(':')[1], pl = (F.DATA.players || []).find(p => p.id === id) || (F.DATA.estById && F.DATA.estById.get(id)); if (pl) o.player = { name: pl.name, team: pl.team, stat: pl.stat, thr: +L.key.split(':')[2], under: L.key[0] === 'U' }; }
+        return o; }; });
     // render each tab once so its cards land in the page's card cache, then read every card's legs
     const cards = await page.evaluate(async () => {
       const F = __fm2, wait = ms => new Promise(r => setTimeout(r, ms)), out = new Map();
-      const grab = tab => { for (const [id, T] of Object.entries(F.autoCache)) if (T && T.legs && T.legs.length >= 2 && id !== 'slip' && !out.has(id)) out.set(id, { id, tab, title: (T.title || id), legs: T.legs, p: T.p }); };
+      const grab = tab => { for (const [id, T] of Object.entries(F.autoCache)) if (T && T.legs && T.legs.length >= 2 && id !== 'slip' && !/^nd-/.test(id) && !out.has(id)) out.set(id, { id, tab, title: (T.title || id), legs: T.legs, p: T.p }); };
       SB.goTab('trending'); await wait(300);
       const seg = document.querySelector('#trSeg [data-v="picks"]'); if (seg) { seg.click(); await wait(500); }
       grab('picks');
@@ -87,18 +91,28 @@ try {
       }
       // titles from the page where the cache has none, and the facts each leg needs for grading later
       return [...out.values()].map(c => ({ ...c, title: c.title === c.id ? (document.querySelector(`[data-sim5="${c.id}"]`) && document.querySelector(`[data-sim5="${c.id}"]`).closest('.pc').querySelector('.pctitle') || {}).textContent || c.id : c.title,
-        legs: c.legs.map(L => { const g = SB.gameById(L.gid) || {}; const o = { gid: L.gid, key: L.key, label: L.label, p: +(+L.p || 0).toFixed(4), sport: g.sport, comp: g.comp, home: g.home && g.home.abbr, away: g.away && g.away.abbr, start: g.start };
-          if (/^[PU]:/.test(L.key)) { const id = L.key.split(':')[1], pl = (F.DATA.players || []).find(p => p.id === id) || (F.DATA.estById && F.DATA.estById.get(id)); if (pl) o.player = { name: pl.name, team: pl.team, stat: pl.stat, thr: +L.key.split(':')[2], under: L.key[0] === 'U' }; }
-          return o; }) }));
+        legs: c.legs.map(L => __recsFacts(L)) }));
     });
     // the day the picks are for (today, or tomorrow late at night); a day already graded keeps its graded parlays
     const day = await page.evaluate(() => __fm2.myPicks().day);
     const keep = cards.filter(c => c.legs.length >= 2).map(c => ({ ...c, result: 'pending' }));
-    const old = recs.days.find(d => d.day === day);
-    if (old) { const have = new Set(old.parlays.map(P => P.id)); old.parlays = old.parlays.filter(P => P.result !== 'pending' || P.tab === 'fantasy2').concat(keep.filter(c => !old.parlays.some(P => P.id === c.id && P.result !== 'pending'))); }
-    else recs.days.push({ day, made: new Date().toISOString(), parlays: keep });
-    recs.days = recs.days.sort((a, b) => (a.day < b.day ? -1 : 1)).slice(-30);
+    mergeSnapshot(recs, day, keep);  // the Fantasy 2.0 and next-day parlays already saved for that day stay
     console.log(`snapshot ${day}: ${keep.length} parlays (${[...new Set(keep.map(c => c.tab))].join(', ')})`);
+    // the Parlay Checker's next-day parlays (feed games only), for the checker's own day
+    const nd = await page.evaluate(async () => {
+      const wait = ms => new Promise(r => setTimeout(r, ms));
+      try { SB.goTab('checker'); } catch (e) { return { err: `the checker tab could not open (${e.message})` }; }
+      for (let i = 0; i < 150 && !window.__checker; i++) await wait(100);
+      const C = window.__checker; if (!C) return { err: 'the checker tab did not load' };
+      try { if (typeof C.load === 'function') { const t = await Promise.race([Promise.resolve(C.load()).then(() => 'ok'), wait(30000).then(() => 'slow')]); if (t === 'slow') return { err: 'the checker took over 30 s to load' }; } }
+      catch (e) { return { err: `the checker failed to load (${e.message})` }; }
+      SB.render(); await wait(300);
+      if (C.skipped || !C.day) return { day: C.day || null, skipped: !!C.skipped, cards: [] };
+      return { day: C.day, skipped: false, cards: (C.cards() || []).map(c => ({ id: c.id, title: c.title, p: c.p, legs: (c.legs || []).map(L => __recsFacts(L)) })) };
+    }).catch(e => ({ err: e.message }));
+    const ndKeep = nextDayParlays(nd);
+    if (ndKeep.keep) { mergeTab(recs, ndKeep.day, ndKeep.keep, 'nextday'); console.log(`snapshot nextday ${ndKeep.day}: ${ndKeep.keep.length} parlays (${ndKeep.keep.map(P => P.id).join(', ')})`); }
+    else console.log(`nextday: ${ndKeep.skip}, nothing saved`);
     snapF2();
   } else {
     // grade: game legs with the page's own settle rules; player legs from ESPN box scores

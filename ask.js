@@ -559,10 +559,13 @@
   const recsD = () => { const R = SB.DATA && SB.DATA.recs; return R && Array.isArray(R.days) ? R : null; };
   // the same groups as the app's "How our parlays did" (index.html REC_TYPE), so the numbers match that page
   const REC_TYPE = id => (/^mp-exact/.test(id) ? 'Exact score' : /^mp-sgp|^sgp/.test(id) ? 'Same game' : /^mp-mixed/.test(id) ? '10-leg mix' : /^mp-nba/.test(id) ? 'NBA props (picks)' : /^mp-dog|^up/.test(id) ? 'Underdogs / upsets'
-    : /^stk/.test(id) ? 'Duo / trio stacks' : /^mega/.test(id) ? '20-leg combo' : /^pt-/.test(id) ? 'Weekend patterns' : /^fantasy$/.test(id) ? 'Fantasy' : /^hy/.test(id) ? 'High yield' : /^p[sh]\d|^fs/.test(id) ? 'NBA props tickets' : /^f2-/.test(id) ? 'Fantasy 2.0' : 'Other');
+    : /^stk/.test(id) ? 'Duo / trio stacks' : /^mega/.test(id) ? '20-leg combo' : /^pt-/.test(id) ? 'Weekend patterns' : /^fantasy$/.test(id) ? 'Fantasy' : /^hy/.test(id) ? 'High yield' : /^p[sh]\d|^fs/.test(id) ? 'NBA props tickets' : /^f2-/.test(id) ? 'Fantasy 2.0' : /^nd-/.test(id) ? 'Next day parlays' : 'Other');
   const REC_NAME = [[/^fsday/, 'Safest games combined'], [/^fs\d/, 'Highest-floor legs (one game)'], [/^ps\d/, 'Safer prop ticket'], [/^ph\d/, 'High-yield prop ticket'], [/^hy\d/, 'High-yield fantasy ticket'], [/^mega/, '20-leg safest combo'],
     [/^stk/, 'Duo / trio stack'], [/^rec4/, '4-leg reception parlay'], [/^sgp$/, 'Fantasy same game parlay'], [/^fantasy$/, 'Fantasy ticket'], [/^pairs/, 'Paired parlay (legs that help each other)'], [/^trend/, 'Team trends parlay'],
     [/^pt-crazy3/, 'Weekend patterns: 3-upset lotto'], [/^pt-crazy5/, 'Weekend patterns: full chaos 5'], [/^pt-runs/, 'Weekend patterns: unbeaten runs end'], [/^pt-steady/, 'Weekend patterns: the steady weekend']];
+  // the Parlay Checker's next-day parlays (tab 'nextday', ids 'nd-*') reuse My Parlay Picks' titles and are saved under the same
+  // day, the day before: a review or a record by title means My Parlay Picks' own parlay unless the words say "next day"
+  const isND = P => !!P && (P.tab === 'nextday' || /^nd-/.test(String(P.id || '')));
   function recTitle(P) {
     const id = String(P.id || ''), t = String(P.title || '');
     if (t && t !== id) return t.slice(0, 80);
@@ -572,7 +575,9 @@
   function recLegsFor(name, d) {
     const R = recsD(); if (!R || !d) return [];
     const k = E.nameKey(name), out = [], seen = new Set();
-    for (const day of R.days) for (const P of Array.isArray(day.parlays) ? day.parlays : []) for (const L of Array.isArray(P.legs) ? P.legs : []) {
+    // the day's own parlays first: a next-day copy of the same leg (made the day before, on older prices) only when no other has it
+    const ordered = ps => (Array.isArray(ps) ? ps : []).filter(Boolean).slice().sort((a, b) => isND(a) - isND(b));
+    for (const day of R.days) for (const P of ordered(day.parlays)) for (const L of Array.isArray(P.legs) ? P.legs : []) {
       if (!L || !L.player || typeof L.player.name !== 'string' || E.nameKey(L.player.name) !== k || legDate(L) !== d || seen.has(L.key)) continue;
       seen.add(L.key); out.push({ L, P, day: day.day });
     }
@@ -1433,7 +1438,9 @@
     let D = null;
     if (want) { D = days.find(d => d.day === want); if (!D) return { error: `The app has no saved picks for ${fmtD(want)}. Days kept: ${days.slice(-10).map(d => fmtD(d.day)).join(', ')}.` }; }
     else D = [...days].reverse().find(d => d.parlays.some(P => P && (P.result === 'won' || P.result === 'lost'))) || days[days.length - 1];
-    const pool = D.parlays.filter(P => P && Array.isArray(P.legs) && P.legs.length);
+    // My Parlay Picks' own parlay wins a tie with its next-day copy (the same title, made the day before), unless "next day" is asked
+    const ndWant = /\bnext[ -]?day\b/i.test(String(titleArg || ''));
+    const pool = D.parlays.filter(P => P && Array.isArray(P.legs) && P.legs.length).sort((a, b) => (ndWant ? isND(b) - isND(a) : isND(a) - isND(b)));
     let P = null;
     const tw = nmOf(String(titleArg || '').replace(/\bsgp\b/gi, 'same game').replace(/\bprops?\b/gi, 'props')).split(' ').filter(w => w.length >= 2 && !/^(the|a|my|your|parlay|parlays|pick|picks|legs?|leg|of|and|app|yesterday|today|s)$/.test(w));
     if (tw.length) { let best = 0; for (const x of pool) { const hay = ' ' + nmOf(`${recTitle(x)} ${REC_TYPE(String(x.id))} ${x.id}`) + ' '; const s = tw.filter(w => hay.includes(' ' + w)).length; if (s > best) { best = s; P = x; } } }
@@ -1501,7 +1508,9 @@
   function trackOf(nDays, kind) {
     const R = recsD(); if (!R) return null;
     const days = R.days.filter(d => d && Array.isArray(d.parlays) && d.parlays.some(P => P && (P.result === 'won' || P.result === 'lost'))).slice(-clamp(Math.round(+nDays || 7), 1, 30));
-    const kw = kind ? nmOf(String(kind)) : '', keep = P => !kw || (' ' + nmOf(`${REC_TYPE(String(P.id))} ${recTitle(P)} ${P.tab || ''}`) + ' ').includes(' ' + kw);
+    // a next-day parlay matches a kind only as a next-day parlay (its title repeats My Parlay Picks', so "exact score" would count
+    // the same legs twice)
+    const kw = kind ? nmOf(String(kind)) : '', keep = P => !kw || (' ' + nmOf(isND(P) ? `${REC_TYPE(String(P.id))} ${P.tab || ''}` : `${REC_TYPE(String(P.id))} ${recTitle(P)} ${P.tab || ''}`) + ' ').includes(' ' + kw);
     const tally = new Map(), brk = new Map(); let w = 0, n = 0, exp = 0, legsN = 0, legsW = 0;
     for (const d of days) for (const P of d.parlays) {
       if (!P || (P.result !== 'won' && P.result !== 'lost') || !keep(P)) continue;
@@ -3039,5 +3048,5 @@ body:has(#slipbar.on) .ask-dock{bottom:76px}
 
   restore();
   SB.registerTab({ key: KEY, label: 'Chat', render });
-  window.__ask = { findTeam, parseIntent, analyzeProp, logCut, tools: TOOL_FN, rules, parlayReview, seasonFind, dateIn, mkCtx, historyTurns, newChat, get state() { return ST; } };  // for tests and debugging
+  window.__ask = { findTeam, parseIntent, analyzeProp, logCut, tools: TOOL_FN, rules, parlayReview, seasonFind, dateIn, mkCtx, historyTurns, newChat, pickRecP, trackOf, recLegsFor, get state() { return ST; } };  // for tests and debugging
 })();

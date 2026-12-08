@@ -4,7 +4,8 @@ follow, into fantasy2.json (spec: docs/fantasy2.md). Picks come from box scores 
 prices. Run by the 3:47 AM job after the injury report and before `node tools/recs.mjs snapshot`.
 
     python3 tools/fantasy2.py [--out fantasy2.json] [--day YYYY-MM-DD] [--cache .work/box] [--prev <file>]
-                              [--feed data.json] [--injuries injuries.json] [--offline] [--fixtures DIR] [--record FILE]
+                              [--feed data.json] [--injuries injuries.json] [--pm polymarket.json] [--offline] [--fixtures DIR]
+                              [--record FILE]
 
   --day       the Los Angeles day the picks are for (default: today in Los Angeles)
   --cache     the ESPN box-score cache tools/leg_pairs.py keeps (.work/box/nba/<eventId>.json); box scores it lacks
@@ -13,7 +14,7 @@ prices. Run by the 3:47 AM job after the injury report and before `node tools/re
               source fails (ESPN or Polymarket down) is kept from it and said in `notes`, never wiped
   --offline   no network. With --fixtures DIR the inputs come from DIR (tests/fixtures/f2): boxes.json (packed box scores
               with each game's Los Angeles day), espn.json and polymarket.json (saved responses by URL), manifest.json
-              (day and the paths of the injuries / feed / previous files, relative to DIR)
+              (day and the paths of the injuries / feed / previous / polymarket.json files, relative to DIR)
   --record    save every scoreboard / Polymarket response by URL to FILE (to build test fixtures)
   --replay    with --offline: answer requests from a file --record wrote (box scores the cache lacks are then "fetched" from
               it and written to --cache as a live run would, so the cache format can be tested without the network)
@@ -50,9 +51,14 @@ all-time realized profit across all of Polymarket is a loss or zero (counted as 
 settled bets in our leagues (NBA, NFL, college football, NHL, UFC and the app's soccer leagues), mostly other markets, or
 under 3% return. An account whose all-time figure can't be read counts as unread. A record is the
 settled positions (closed, or resolved and not yet redeemed, won or lost), from one page (500) of each, counted from where
-both pages are complete; won = the position's profit > 0. Open picks are shown with stakes as ranges only. Tracked picks are carried over from the
-previous file and settled from the bettor's positions or /v2/resolutions; 30 days kept. Combos are their open Polymarket
-parlays they back ("Yes"), every leg in our leagues.
+both pages are complete; won = the position's profit > 0. Open picks are their positions on games today or tomorrow (Los
+Angeles days), stakes shown as ranges only. Each pick (and each leg of a combo: the open Polymarket parlays they back, "Yes",
+every leg in our leagues and every unsettled leg's game today or tomorrow) says what it is for the Parlay Checker (describe():
+market ml / spread / total / prop / other, side, signed line, home / away, start) and carries the feed game's id when the game
+is in data.json, matched strictly as the Sharp Board does (match_game: both teams and the date, a tie is no match); `key` is the
+engine's market key when the pick is exactly one. Tracked picks and parlays are carried over from the previous file and
+settled from the bettor's positions or /v2/resolutions (a parlay wins only when every leg wins; a void leg comes off); 30 days
+kept. --pm (default polymarket.json, tools/polymarket_fetch.py) gives Gamma's start times and both teams for matching.
 """
 import email.utils, json, math, os, re, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
 from collections import Counter, defaultdict
@@ -79,6 +85,7 @@ CACHE = opt('--cache', '.work/box')
 PREV = opt('--prev') or fx('prev') or OUT
 FEED = opt('--feed') or fx('feed') or 'data.json'
 INJ = opt('--injuries') or fx('injuries') or 'injuries.json'
+PMF = opt('--pm') or fx('pm') or 'polymarket.json'  # tools/polymarket_fetch.py's games: Gamma's start times and teams, to match picks
 RECORD = opt('--record')
 D0 = date.fromisoformat(DAY)
 ESPN = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/'
@@ -632,18 +639,287 @@ def short(w):
     return w[:6] + '…' + w[-4:]
 
 
-def feed_gid(slug, feed):
-    """the feed game a Polymarket game slug (league-aaa-bbb-YYYY-MM-DD...) is about, for the NBA / NFL / NHL"""
-    m = re.match(r'^(nba|nfl|nhl)-([a-z]+)-([a-z]+)-(\d{4}-\d{2}-\d{2})', str(slug or ''))
-    if not m:
+# ---------- a Polymarket pick: what it is (market, side, line) and the feed game it is about ----------
+# Matching mirrors sharp.js (matchGame / sideFit, the Sharp Board's strict matcher): same sport, both teams identified (one side
+# at 3: the abbreviation, the full name, or a nickname whose abbreviation's letters run through the feed's full name; the other
+# at 1+), the date, and a tie between two games (or both ways round) is no match. The time: within 6 hours of Gamma's start when
+# polymarket.json (tools/polymarket_fetch.py) has the event, else the slug's date is the feed start's date where the game is
+# played (US sports: Eastern or Los Angeles date; soccer: UTC or Eastern). Home / away come from the feed's teams, not the labels.
+US = ('nba', 'nfl', 'ncaaf', 'nhl')
+ET = ZoneInfo('America/New_York')
+SPORT_OF = {'nba': 'nba', 'nfl': 'nfl', 'ncaaf': 'ncaaf', 'nhl': 'nhl', 'soccer': 'soccer', 'ufc': 'ufc'}
+GAME_SLUG = re.compile(r'^([a-z0-9]+)-([a-z0-9]+)-([a-z0-9]+)-(\d{4}-\d{2}-\d{2})(?:-(.+))?$')
+PROP_TYPES = {'points': 'pts', 'rebounds': 'reb', 'assists': 'ast', 'threes': '3pm', 'passing_yards': 'passYds', 'rushing_yards': 'rushYds',
+              'receiving_yards': 'recYds', 'receptions': 'rec', 'passing_touchdowns': 'passTd'}  # Polymarket's sports market types -> ours
+PROP_WORDS = {'points': 'pts', 'rebounds': 'reb', 'assists': 'ast', 'threes': '3pm', '3-pointers': '3pm', 'three pointers': '3pm', 'passing yards': 'passYds',
+              'rushing yards': 'rushYds', 'receiving yards': 'recYds', 'receptions': 'rec', 'passing touchdowns': 'passTd'}
+LADDER_SPREAD = {'nba': (5.5, 9.5, 14.5), 'nfl': (3.5, 7.5, 13.5), 'ncaaf': (6.5, 10.5, 16.5)}  # index.html marketsFor: 'H<L>' = win by more than L
+
+
+def NN(s):
+    """sharp.js N(): accents off, lower case, letters / digits / spaces, club words (fc, cf, sc, afc, ac, cd, club) dropped"""
+    s = re.sub('[̀-ͯ]', '', unicodedata.normalize('NFKD', '' if s is None else str(s))).lower()
+    s = re.sub(r'[^a-z0-9 ]', ' ', s)
+    s = re.sub(r'\b(fc|cf|sc|afc|ac|cd|club)\b', ' ', s)
+    return re.sub(r'\s+', ' ', s).strip()
+
+
+def subseq(a, b):
+    if not a:
+        return False
+    i = 0
+    for c in b:
+        if c == a[i]:
+            i += 1
+            if i == len(a):
+                return True
+    return False
+
+
+def side_fit(pt, ft):
+    """sharp.js sideFit: 3 (abbreviation, full name, or a nickname backed by the abbreviation), 1 (a nickname or a distinctive
+    word alone) or 0"""
+    if not pt or not ft:
+        return 0
+    pa, fa = str(pt.get('abbr') or '').upper(), str(ft.get('abbr') or '').upper()
+    if pa and pa == fa:
+        return 3
+    o = NN(ft.get('name'))
+    if not o:
+        return 0
+    O = f' {o} '
+    back = subseq(re.sub(r'[^a-z]', '', pa.lower()), re.sub(r'[^a-z]', '', o))
+    best = 0
+    for x in (NN(pt.get('name')), NN(pt.get('alias'))):
+        if len(x) < 3:
+            continue
+        if x == o:
+            return 3
+        X = f' {x} '
+        if X in O or O in X:
+            best = max(best, 3 if (' ' in (x if X in O else o)) or back else 1)
+            continue
+        if any(len(w) >= 5 and f' {w} ' in O for w in x.split(' ')):
+            best = max(best, 1)
+    return best
+
+
+def iso_ms(s):
+    try:
+        return datetime.fromisoformat(str(s).replace('Z', '+00:00')).timestamp()
+    except (TypeError, ValueError):
         return None
-    sp, a, b, d = m.groups()
-    want = {a.upper(), b.upper()}
+
+
+def match_game(pg, feed):
+    """pg = {sport, start (ISO, Gamma's) or date (YYYY-MM-DD, the slug's), home: {abbr, name, alias}, away: {...}} -> (feed game,
+    swap) for the one game both teams identify on that date, else None (no game, or a tie)"""
+    if not pg or not pg.get('home') or not pg.get('away') or not pg.get('sport'):
+        return None
+    t = iso_ms(pg.get('start')) if pg.get('start') else None
+    d = pg.get('date')
+    if t is None and not d:
+        return None
+    cand = []
     for g in feed:
-        if g.get('sport') == sp and {(g.get('home') or {}).get('abbr'), (g.get('away') or {}).get('abbr')} == want:
-            if abs((date.fromisoformat(la_day(g['start'])) - date.fromisoformat(d)).days) <= 1:
-                return g['id']
+        if not g or g.get('sport') != pg['sport'] or not g.get('home') or not g.get('away'):
+            continue
+        gs = iso_ms(g.get('start'))
+        if gs is None:
+            continue
+        if t is not None:
+            if abs(gs - t) > 6 * 3600:
+                continue
+        else:
+            st = datetime.fromtimestamp(gs, timezone.utc)
+            days = {st.astimezone(ET).date().isoformat(), st.astimezone(LA).date().isoformat()} if pg['sport'] in US else {st.date().isoformat(), st.astimezone(ET).date().isoformat()}
+            if d not in days:
+                continue
+        for swap in (False, True):
+            a = side_fit(pg['home'], g['away'] if swap else g['home'])
+            b = side_fit(pg['away'], g['home'] if swap else g['away'])
+            if max(a, b) >= 3 and min(a, b) >= 1:
+                cand.append((a + b, g, swap))
+    cand.sort(key=lambda c: -c[0])
+    if len(cand) == 1 or (len(cand) > 1 and cand[0][0] > cand[1][0]):
+        return cand[0][1], cand[0][2]
     return None
+
+
+def num_line(s):
+    """'226pt5' -> 226.5, '6pt5' -> 6.5, '3' -> 3.0"""
+    m = re.fullmatch(r'(\d+)(?:pt(\d+))?', str(s or ''))
+    return float(f'{m.group(1)}.{m.group(2) or 0}') if m else None
+
+
+def two_names(*titles):
+    """('Grizzlies', 'Hornets') from 'Grizzlies vs. Hornets', 'X vs. Y - More Markets', 'Will X vs. Y end in a draw?' or 'X vs. Y: O/U 2.5'"""
+    for t in titles:
+        t = re.sub(r'\s+-\s+More Markets$', '', str(t or '').strip())
+        t = re.sub(r'^Will (.+) end in a draw\?$', r'\1', t)
+        t = re.sub(r':\s*O/U\s+[\d.]+$', '', t)
+        t = re.sub(r'^[^:]{0,40}:\s+(?=.+ vs\.? )', '', t)  # 'UFC Fight Night: A vs. B (...)'
+        t = re.sub(r'\s*\([^)]*\)$', '', t)
+        p = re.split(r'\s+vs\.?\s+', t)
+        if len(p) == 2 and all(x.strip() for x in p):
+            return p[0].strip(), p[1].strip()
+    return None
+
+
+def same_name(a, b):
+    a, b = NN(a), NN(b)
+    return bool(a) and a == b
+
+
+def describe(slug, eslug, title, etitle, outcome, oi, feed, pmi, smt='', mline=None):
+    """a Polymarket position or combo leg -> {market: ml | spread | total | prop | other, side: home | away | draw | over | under
+    | the player (a yes / no player prop) | None, line (the spread signed for the side, the total, the prop line), league,
+    date (the slug's game date), start (ISO: the feed game's, else Gamma's, else None), home / away (team names as the market
+    names them, in the feed game's orientation when it matched), gid (the feed game, strict match, else None), key (the
+    engine's market key when the pick is exactly one: H / A / D, double chance DC1X / DCX2 / DC12, BTTS / BTTSN, a fixed ladder line such
+    as H5.5 or O2.5; None otherwise, e.g. a spread or total off the ladder), player / stat (props)}"""
+    lgx = league(slug) or league(eslug)
+    sport = SPORT_OF.get(lgx)
+    out = {'market': 'other', 'side': None, 'line': None, 'league': lgx, 'date': None, 'start': None, 'home': None, 'away': None, 'gid': None, 'key': None}
+    m = GAME_SLUG.match(str(slug or '')) or GAME_SLUG.match(str(eslug or ''))
+    if not m or not sport:
+        return out
+    code, c1, c2, d, rest = m.groups()
+    # what the market is comes from the market's own slug, as it is ('-btts', '-halftime-result', '-first-to-score' are markets
+    # of their own, never a moneyline; polymarket_fetch.py's SIDE_SUFFIX strips those only from event slugs). With only the
+    # event slug, '-more-markets' holds every kind of market, so it says nothing; another event suffix ('-btts',
+    # '-exact-score', ...) is the kind its markets are
+    rest = rest or ''
+    if not GAME_SLUG.match(str(slug or '')) and rest == 'more-markets':
+        rest = ''
+    base = f'{code}-{c1}-{c2}-{d}'
+    out['date'] = d
+    pg = pmi.get(base)
+    if pg and pg.get('home') and pg.get('away'):
+        ph, pa = dict(pg['home']), dict(pg['away'])
+        start = pg.get('start')
+    else:
+        nm2 = two_names(etitle, title)
+        n1, n2 = nm2 if nm2 else (None, None)
+        if sport in US:  # Polymarket's US games: league-away-home, 'Away vs. Home'
+            pa, ph = {'abbr': c1.upper(), 'name': n1}, {'abbr': c2.upper(), 'name': n2}
+        else:  # soccer (and fights): league-home-away, 'Home vs. Away'
+            ph, pa = {'abbr': c1.upper(), 'name': n1}, {'abbr': c2.upper(), 'name': n2}
+        start = None
+    mt = match_game({'sport': sport, 'start': start, 'date': d, 'home': ph, 'away': pa}, feed) if sport != 'ufc' else None
+    swap = bool(mt and mt[1])
+    flip = (lambda s: {'home': 'away', 'away': 'home'}.get(s, s)) if swap else (lambda s: s)
+    said = ' '.join(str(x or '') for x in (etitle, title))  # the name the market's own title uses (Gamma's college names are nicknames)
+    nm = lambda t: next((v for v in (t.get('name'), t.get('alias')) if v and v in said), None) or t.get('name') or t.get('alias') or t.get('abbr')
+    out['home'], out['away'] = (nm(pa), nm(ph)) if swap else (nm(ph), nm(pa))
+    if mt:
+        out['gid'], out['start'] = mt[0]['id'], mt[0].get('start')
+    else:
+        out['start'] = start or None
+    ot = str(outcome or '').strip()
+    yes, no = ot.lower() == 'yes', ot.lower() == 'no'
+    title_s = str(title or '')
+    num0 = lambda: mline if isinstance(mline, (int, float)) else None
+
+    def team_side(name, idx_first=None):
+        """'home' / 'away' (Polymarket's orientation) for a team name, else by outcome order (the title's first team first)"""
+        for s, t in (('home', ph), ('away', pa)):
+            if same_name(name, t.get('name')) or same_name(name, t.get('alias')) or (name and str(name).upper() == str(t.get('abbr') or '')):
+                return s
+        if idx_first is not None:
+            first = 'away' if sport in US else 'home'
+            return first if idx_first == 0 else {'home': 'away', 'away': 'home'}[first]
+        return None
+    smt = str(smt or '')
+    pm_line = re.search(r'O/U\s+(\d+(?:\.\d+)?)', title_s)
+    prop = re.match(r'^(.+?):\s*(.+?)\s+O/U\s+(\d+(?:\.\d+)?)', title_s)
+    if smt in PROP_TYPES or (prop and not two_names(prop.group(1)) and prop.group(2).lower() in PROP_WORDS):
+        who = prop.group(1).strip() if prop else re.sub(r':.*$', '', title_s).strip()
+        stat = PROP_TYPES.get(smt) or PROP_WORDS.get(prop.group(2).lower() if prop else '', None)
+        L = num0() if num0() is not None else (float(prop.group(3)) if prop else None)
+        sd = 'over' if ot.lower() in ('over', 'yes') else 'under' if ot.lower() in ('under', 'no') else ('over' if oi == 0 else 'under')
+        out.update({'market': 'prop', 'side': sd, 'line': L, 'player': who, 'stat': stat})
+    elif smt in ('anytime_touchdowns', 'first_touchdown') or re.match(r'^Will (.+?) score (a|an|the first) ', title_s):
+        who = (re.match(r'^Will (.+?) score ', title_s) or re.match(r'^(.+?):', title_s))
+        who = who.group(1).strip() if who else None
+        out.update({'market': 'prop' if yes else 'other', 'side': who if yes else None, 'player': who, 'stat': 'firstTd' if (smt == 'first_touchdown' or ' first ' in title_s) else 'td'})
+    elif smt in ('both_teams_to_score', 'btts') or rest in ('btts', 'both-teams-to-score') or re.search(r'\bboth teams to score\b', title_s, re.I):
+        if yes or no:  # soccer's both teams to score: Yes / No (index.html marketsFor 'BTTS' / 'BTTSN')
+            out.update({'market': 'other', 'note': 'btts yes' if yes else 'btts no'})
+    elif smt == 'spreads' or rest.startswith('spread-'):
+        sm = re.match(r'spread-(home|away)-(\d+(?:pt\d+)?)$', rest)
+        tm = re.match(r'^Spread:\s*(.+?)\s*\(([+-]?\d+(?:\.\d+)?)\)', title_s)
+        tside = sm.group(1) if sm else (team_side(tm.group(1)) if tm else None)
+        tline = float(tm.group(2)) if tm else (-num_line(sm.group(2)) if sm and num_line(sm.group(2)) is not None else None)
+        if tline is None and num0() is not None:
+            tline = -abs(num0())
+        if tside and tline is not None:
+            mine = same_name(ot, tm.group(1)) if tm and ot else (oi == 0)
+            if tm and ot and not mine and team_side(ot) == tside:
+                mine = True
+            s = tside if mine else {'home': 'away', 'away': 'home'}[tside]
+            out.update({'market': 'spread', 'side': flip(s), 'line': tline if mine else -tline})
+    elif smt == 'totals' or rest.startswith('total-') or (pm_line and not rest):
+        L = num0() if num0() is not None else (num_line(rest[6:]) if rest.startswith('total-') else None)
+        if L is None and pm_line:
+            L = float(pm_line.group(1))
+        sd = ot.lower() if ot.lower() in ('over', 'under') else ('over' if oi == 0 else 'under')
+        if L is not None:
+            out.update({'market': 'total', 'side': sd, 'line': L})
+    elif rest == 'draw' or ((smt == 'moneyline' or not rest) and re.search(r'\bdraw\b', title_s, re.I)):
+        if yes:
+            out.update({'market': 'ml', 'side': 'draw'})
+        elif no:
+            out.update({'market': 'other', 'note': 'no draw'})
+    elif rest in (c1, c2) or ((smt == 'moneyline' or not rest) and re.match(r'^Will (.+?) win', title_s)):
+        team = re.match(r'^Will (.+?) win', title_s)
+        s = ('home' if rest == c1 else 'away') if sport not in US and rest in (c1, c2) else (team_side(team.group(1)) if team else None)
+        if s and yes:
+            out.update({'market': 'ml', 'side': flip(s)})
+        elif s and no:
+            out.update({'market': 'other', 'note': f'not {flip(s)}'})  # double chance: the other side or a draw
+    elif not rest:  # a two-way moneyline: the outcome is a team (or a fighter). Outcome order counts only for a name, never for
+        # Yes / No / Over / Under / Draw (a market of a kind this reading doesn't know)
+        named = bool(ot) and ot.lower() not in ('yes', 'no', 'over', 'under', 'draw', 'tie')
+        s = team_side(ot, oi if isinstance(oi, int) and oi in (0, 1) else None) if named else None
+        if s:
+            out.update({'market': 'ml', 'side': flip(s)})
+    # the engine's key, when the pick is exactly one of its markets (index.html marketsFor)
+    if out['gid']:
+        k, sd, L, sp = None, out['side'], out['line'], sport
+        H = {'home': 'H', 'away': 'A'}
+        if out['market'] == 'ml':
+            k = 'D' if sd == 'draw' and sp == 'soccer' else H.get(sd)
+        elif out.get('note') == 'no draw' and sp == 'soccer':
+            k = 'DC12'
+        elif out.get('note') in ('not home', 'not away') and sp == 'soccer':
+            k = 'DCX2' if out['note'] == 'not home' else 'DC1X'
+        elif out.get('note') in ('btts yes', 'btts no') and sp == 'soccer':
+            k = 'BTTS' if out['note'] == 'btts yes' else 'BTTSN'
+        elif out['market'] == 'spread' and sd in H and L is not None:
+            if sp in ('soccer', 'nhl') and L == -1.5:
+                k = H[sd] + '2'
+            elif sp == 'soccer' and L == 1.5:
+                k = H[sd] + '+1.5'
+            elif sp in LADDER_SPREAD and -L in LADDER_SPREAD[sp]:
+                k = f'{H[sd]}{-L:g}'
+        elif out['market'] == 'total' and L is not None:
+            lad = {'soccer': ((.5, 1.5, 2.5, 3.5, 4.5), (1.5, 2.5, 3.5, 4.5)), 'nhl': ((3.5, 4.5, 5.5), (5.5, 6.5, 7.5))}.get(sp)
+            if lad and L in lad[0 if sd == 'over' else 1]:
+                k = f"{'O' if sd == 'over' else 'U'}{L:g}"
+        out['key'] = k
+    out.pop('note', None)
+    return out
+
+
+def pm_index(pmj):
+    """polymarket.json's games by event slug (tools/polymarket_fetch.py: Gamma's start, home / away with names and abbreviations)"""
+    return {g['slug']: g for g in (pmj or {}).get('games') or [] if isinstance(g, dict) and g.get('slug')}
+
+
+def pick_day(x):
+    """the Los Angeles day of a pick's game: its start when known, else the slug's date (the local date of the game)"""
+    return la_day(x['start']) if x.get('start') else x.get('date')
 
 
 def walk_positions(w, status, limit=500):
@@ -697,7 +973,7 @@ def record_of(closed, open_rows, cut_c, cut_o):
             'leagues': dict(lg.most_common()), 'since': since}, other
 
 
-def bettors(feed, prev):
+def bettors(feed, prev, pmi):
     """the followed bettors, why the others were left out, the consensus copy list and the tracked record"""
     lb = {}
     boards = {}
@@ -779,8 +1055,8 @@ def bettors(feed, prev):
     if len(kept) > 12:
         notes.append(f'{len(kept) - 12} more bettors qualified; the 12 with the best return are shown.')
     kept = kept[:12]
-    hi = (D0 + timedelta(days=3)).isoformat()
-    out, opens = [], []
+    days = (DAY, (D0 + timedelta(days=1)).isoformat())  # today and tomorrow, Los Angeles days
+    out, opens, held = [], [], {}
     for b in kept:
         w = b['wallet']
         name = short(w) if re.fullmatch(r'0x[0-9a-fA-F]{40}-\d+', b['uname']) or not b['uname'] else b['uname']
@@ -788,15 +1064,17 @@ def bettors(feed, prev):
         op = []
         for r in o:
             lgx = league(r.get('slug')) or league(r.get('event_slug'))
-            end = r.get('end_date') or ''
             now = float(r.get('current_price') or 0)
-            if r.get('status') != 'OPEN' or not lgx or not (DAY <= end <= hi) or float(r.get('current_size') or 0) <= 0 or not .01 < now < .99:
+            if r.get('status') != 'OPEN' or not lgx or float(r.get('current_size') or 0) <= 0 or not .01 < now < .99:
+                continue
+            x = describe(r.get('slug'), r.get('event_slug'), r.get('title'), r.get('event_title'), r.get('outcome'), r.get('outcome_index'), feed, pmi)
+            if pick_day(x) not in days:
                 continue
             stake = float(r.get('entry_cost_usdc') or 0) or float(r.get('total_size') or 0) * float(r.get('avg_price') or 0)
-            op.append({'title': r.get('title') or r.get('event_title') or r.get('slug'), 'outcome': r.get('outcome'), 'avg': round(float(r.get('avg_price') or 0), 3),
-                       'now': round(now, 3), 'stake': bucket(stake), 'league': lgx, 'end': end, 'url': f"https://polymarket.com/event/{r.get('event_slug') or r.get('slug')}",
-                       'gid': feed_gid(r.get('event_slug') or r.get('slug'), feed), 'cond': r.get('condition_id'), 'oi': r.get('outcome_index'), '_usd': stake})
-        op.sort(key=lambda x: -x['_usd'])
+            op.append({'title': r.get('title') or r.get('event_title') or r.get('slug'), 'outcome': r.get('outcome'), **x, 'avg': round(float(r.get('avg_price') or 0), 3),
+                       'now': round(now, 3), 'stake': bucket(stake), 'end': r.get('end_date') or '', 'url': f"https://polymarket.com/event/{r.get('event_slug') or r.get('slug')}",
+                       'cond': r.get('condition_id'), 'oi': r.get('outcome_index'), '_usd': stake})
+        op.sort(key=lambda x: (-x['_usd'], x['cond'] or '', x['oi'] if isinstance(x['oi'], int) else 0))
         for x in op:
             opens.append((b, name, x))
         combos = []
@@ -807,10 +1085,25 @@ def bettors(feed, prev):
             # a parlay they back ("Yes": every leg lands), every leg in our leagues; holding "No" is betting against it
             if not legs or c.get('outcome_index') != 0 or not all(league(m.get('slug')) or league((m.get('event') or {}).get('event_slug')) for m in mk):
                 continue
-            combos.append({'legs': [{'title': m.get('question') or m.get('title') or (m.get('event') or {}).get('event_title'), 'outcome': L.get('leg_outcome_label') or m.get('outcome'),
-                                     'url': f"https://polymarket.com/event/{(m.get('event') or {}).get('event_slug') or m.get('slug')}"} for L, m in zip(legs, mk)],
-                           'avg': round(float(c.get('entry_avg_price_usdc') or 0), 3), 'stake': bucket(float(c.get('gross_entry_cost_usdc') or c.get('entry_cost_usdc') or 0)),
-                           'url': f'https://polymarket.com/profile/{w}'})
+            LG = []
+            for L, m in zip(legs, mk):
+                ev = m.get('event') or {}
+                x = describe(m.get('slug'), ev.get('event_slug'), m.get('question') or m.get('title'), ev.get('event_title'), L.get('leg_outcome_label') or m.get('outcome'),
+                             L.get('leg_outcome_index'), feed, pmi, m.get('sports_market_type'), m.get('line'))
+                st = str(L.get('leg_status') or '').upper()
+                LG.append({'title': m.get('question') or m.get('title') or ev.get('event_title'), 'outcome': L.get('leg_outcome_label') or m.get('outcome'), **x,
+                           'end': str(m.get('end_date') or '')[:10], 'url': f"https://polymarket.com/event/{ev.get('event_slug') or m.get('slug')}",
+                           'cond': L.get('leg_condition_id'), 'oi': L.get('leg_outcome_index'), 'res': True if st == 'RESOLVED_WIN' else False if st == 'RESOLVED_LOSS' else None})
+            usd = float(c.get('gross_entry_cost_usdc') or c.get('entry_cost_usdc') or 0)
+            cb = {'legs': LG, 'avg': round(float(c.get('entry_avg_price_usdc') or 0), 3), 'stake': bucket(usd), 'url': f'https://polymarket.com/profile/{w}',
+                  'cond': c.get('combo_condition_id'), 'oi': c.get('outcome_index'), 'end': max((x['end'] for x in LG), default='')}
+            st = str(c.get('status') or '').upper()
+            held.setdefault(w, {})[cb['cond']] = {**cb, 'res': True if st == 'RESOLVED_WIN' else False if st == 'RESOLVED_LOSS' else None}
+            # Polymarket parlays still to play today or tomorrow: every unsettled leg's game is on one of those days
+            todo = [x for x in LG if x['res'] is None]
+            if not todo or any(pick_day(x) not in days for x in todo):
+                continue
+            combos.append(cb)
         r = b['record']
         out.append({'wallet': w, 'name': name, 'profile': f'https://polymarket.com/profile/{w}', 'x': b['x'], 'board': b['board'],
                     'record': {k: r[k] for k in ('n', 'won', 'lost', 'cost', 'pnl', 'roi', 'leagues', 'since')},
@@ -828,16 +1121,57 @@ def bettors(feed, prev):
         x = hs[0][1]
         against = sorted({n for (c2, o2), h2 in grp.items() if c2 == cond and o2 != oi for n, _ in h2})
         copy.append({'title': x['title'], 'outcome': x['outcome'], 'league': x['league'], 'holders': names, 'against': against,
-                     'avg': round(sum(y['avg'] for _, y in hs) / len(hs), 3), 'now': x['now'], 'end': x['end'], 'url': x['url'], 'gid': x['gid'], 'key': None})
-    copy.sort(key=lambda c: (-len(c['holders']), len(c['against']), c['end']))
-    tracked = track(prev, out, rows_of)
+                     'avg': round(sum(y['avg'] for _, y in hs) / len(hs), 3), 'now': x['now'], 'end': x['end'], 'url': x['url'],
+                     **{k: x[k] for k in ('market', 'side', 'line', 'date', 'start', 'home', 'away', 'gid', 'key', 'player', 'stat') if k in x},
+                     'cond': cond, 'oi': oi})
+    copy.sort(key=lambda c: (-len(c['holders']), len(c['against']), c['end'], c['cond'] or ''))
+    tracked = track(prev, out, rows_of, held)
     return {'bettors': out, 'excluded': dict(excl), 'copy': copy[:20], 'tracked': tracked}
 
 
-def track(prev, out, rows_of):
-    """our own record of the followed bettors' open picks since we started following: carried over, added once, settled"""
+FIELDS = ('market', 'side', 'line', 'league', 'date', 'start', 'home', 'away', 'gid', 'key', 'player', 'stat')
+# a settled pick keeps only what its record and result read (checker.js results / theirsRecord, fantasy2.js), plus cond / oi so
+# it is never added twice: 30 days of them must not crowd Fantasy 2.0's own lines out of the 300 KB budget (LIMIT)
+SETTLED = ('day', 'kind', 'wallet', 'name', 'title', 'outcome', 'price', 'res', 'pay', 'end', 'cond', 'oi')
+SETTLED_LEG = ('title', 'outcome', 'res')
+
+
+def slim(p):
+    """a settled tracked pick with only the fields kept once it is settled (SETTLED; a combo's legs: SETTLED_LEG)"""
+    if p.get('res') is None:
+        return p
+    q = {k: p[k] for k in SETTLED if k in p}
+    if isinstance(p.get('legs'), list):
+        q['legs'] = [{k: L[k] for k in SETTLED_LEG if k in L} for L in p['legs'] if isinstance(L, dict)]
+    return q
+
+
+def share_res(sh):
+    """a resolution's payout share for the held outcome: 1 won, 0 lost, anything between (a 50-50 resolution) void"""
+    return True if sh >= .99 else False if sh <= .01 else 'void'
+
+
+def combo_res(legs):
+    """a Polymarket parlay by our parlays' rule: a lost leg loses it, a void leg comes off (all void: void), won once every leg is settled"""
+    rs = [L.get('res') for L in legs]
+    if any(r is False for r in rs):
+        return False
+    if not rs or any(r is None for r in rs):
+        return None
+    return 'void' if all(r == 'void' for r in rs) else True
+
+
+def track(prev, out, rows_of, held=None):
+    """our own record of the followed bettors' open picks and Polymarket parlays since we started following: carried over,
+    added once (wallet + market + outcome), settled from their positions or /v2/resolutions (a combo when every leg is settled,
+    by combo_res), 30 days kept. byBettor: n / won / lost / void count single picks; staked (the prices paid) and returned (what
+    they paid at $1 a share: won 1, lost 0, a void single its payout share, a void parlay its price back) cover every settled
+    pick and parlay, one share each; combos holds the parlays' own n / won / lost / void / staked / returned. A settled pick is
+    kept slim (slim(): SETTLED)"""
+    held = held or {}
     T = (prev or {}).get('tracked') or {}
-    picks = [dict(p) for p in T.get('picks') or [] if p.get('day', '') >= (D0 - timedelta(days=30)).isoformat()]
+    picks = [dict(p, **({'legs': [dict(L) for L in p['legs']]} if isinstance(p.get('legs'), list) else {}))
+             for p in T.get('picks') or [] if p.get('day', '') >= (D0 - timedelta(days=30)).isoformat()]
     have = {(p.get('wallet'), p.get('cond'), p.get('oi')) for p in picks}
     for b in out:
         for x in b['open']:
@@ -845,11 +1179,32 @@ def track(prev, out, rows_of):
             if k in have or not x['cond']:
                 continue
             have.add(k)
-            picks.append({'day': DAY, 'wallet': b['wallet'], 'name': b['name'], 'title': x['title'], 'outcome': x['outcome'], 'price': x['avg'],
-                          'league': x['league'], 'end': x['end'], 'url': x['url'], 'cond': x['cond'], 'oi': x['oi'], 'res': None})
-    # settle from the bettor's own positions (resolved and still held), then from /v2/resolutions
+            picks.append({'day': DAY, 'kind': 'single', 'wallet': b['wallet'], 'name': b['name'], 'title': x['title'], 'outcome': x['outcome'], 'price': x['avg'],
+                          'stake': x['stake'], **{f: x[f] for f in FIELDS if f in x}, 'end': x['end'], 'url': x['url'], 'cond': x['cond'], 'oi': x['oi'], 'res': None})
+        for c in b['combos']:
+            k = (b['wallet'], c['cond'], c['oi'])
+            if k in have or not c['cond']:
+                continue
+            have.add(k)
+            legs = [{**{f: L[f] for f in ('title', 'outcome', *FIELDS, 'end', 'url', 'cond', 'oi') if f in L}, 'res': L.get('res')} for L in c['legs']]
+            picks.append({'day': DAY, 'kind': 'combo', 'wallet': b['wallet'], 'name': b['name'],
+                          'title': f"{len(legs)}-leg Polymarket parlay: " + ' + '.join(f"{L['outcome']} ({L['title']})" for L in legs), 'outcome': 'All legs',
+                          'price': c['avg'], 'stake': c['stake'], 'league': ','.join(sorted({str(L.get('league')) for L in legs})), 'end': c['end'], 'url': c['url'],
+                          'cond': c['cond'], 'oi': c['oi'], 'legs': legs, 'res': None})
+    # settle: singles from the bettor's own positions (resolved and still held); parlays from their listing (the parlay's or its
+    # legs' status); then every open single and parlay leg whose market has ended from /v2/resolutions
     for p in picks:
         if p.get('res') is not None:
+            continue
+        if p.get('kind') == 'combo':
+            h = held.get(p['wallet'], {}).get(p.get('cond'))
+            if h:
+                for L in p['legs']:
+                    hl = next((x for x in h['legs'] if x.get('cond') == L.get('cond') and x.get('oi') == L.get('oi')), None)
+                    if L.get('res') is None and hl and hl.get('res') is not None:
+                        L['res'] = hl['res']
+                if h.get('res') is not None:
+                    p['res'] = h['res']
             continue
         c, o = rows_of.get(p['wallet'], ([], []))
         r = next((r for r in o if r.get('condition_id') == p.get('cond') and r.get('outcome_index') == p.get('oi') and r.get('status') == 'REDEEMABLE'), None)
@@ -857,7 +1212,10 @@ def track(prev, out, rows_of):
             px = float(r.get('current_price') or 0)
             if px >= .99 or px <= .01:
                 p['res'] = px >= .99
-    todo = sorted({p['cond'] for p in picks if p.get('res') is None and p.get('cond') and (p.get('end') or '9') < DAY})
+    ended = lambda x: (x.get('end') or '9') < DAY
+    singles = [p for p in picks if p.get('kind') != 'combo' and p.get('res') is None and p.get('cond') and ended(p)]
+    legs = [L for p in picks if p.get('kind') == 'combo' and p.get('res') is None for L in p.get('legs') or [] if L.get('res') is None and L.get('cond') and ended(L)]
+    todo = sorted({x['cond'] for x in singles + legs})
     for i in range(0, len(todo), 20):
         d = pm('resolutions', condition=','.join(todo[i:i + 20]))
         for r in (d or {}).get('data') or []:
@@ -865,18 +1223,37 @@ def track(prev, out, rows_of):
             if r.get('status') != 'resolved' or not pay:
                 continue
             tot = sum(float(x) for x in pay) or 1
-            for p in picks:
-                if p.get('cond') == r.get('condition_id') and p.get('res') is None and isinstance(p.get('oi'), int) and p['oi'] < len(pay):
-                    sh = float(pay[p['oi']]) / tot
-                    if sh >= .99 or sh <= .01:
-                        p['res'] = sh >= .99
-    by = defaultdict(lambda: {'n': 0, 'won': 0, 'lost': 0})
+            for one, x in [(True, x) for x in singles] + [(False, x) for x in legs]:
+                if x.get('cond') == r.get('condition_id') and x.get('res') is None and isinstance(x.get('oi'), int) and 0 <= x['oi'] < len(pay):
+                    sh = float(pay[x['oi']]) / tot
+                    x['res'] = share_res(sh)
+                    if x['res'] == 'void' and one:
+                        x['pay'] = round(sh, 4)
     for p in picks:
-        x = by[p['wallet']]
-        x['n'] += 1
-        x['won'] += p.get('res') is True
-        x['lost'] += p.get('res') is False
-    return {'since': T.get('since') or DAY, 'picks': picks, 'byBettor': dict(by)}
+        if p.get('kind') == 'combo' and p.get('res') is None:
+            p['res'] = combo_res(p.get('legs') or [])
+    blank = lambda: {'n': 0, 'won': 0, 'lost': 0, 'void': 0, 'staked': 0.0, 'returned': 0.0}
+    by = {}
+    for p in picks:
+        x = by.setdefault(p['wallet'], {**blank(), 'combos': blank()})
+        cb = p.get('kind') == 'combo'
+        t = x['combos'] if cb else x
+        t['n'] += 1
+        r = p.get('res')
+        if r is None:
+            continue
+        t['won' if r is True else 'lost' if r is False else 'void'] += 1
+        price = float(p.get('price') or 0)
+        got = 1.0 if r is True else 0.0 if r is False else float(p['pay']) if isinstance(p.get('pay'), (int, float)) else price
+        x['staked'] += price
+        x['returned'] += got
+        if cb:
+            t['staked'] += price
+            t['returned'] += got
+    for x in by.values():
+        for t in (x, x['combos']):
+            t['staked'], t['returned'] = round(t['staked'], 4), round(t['returned'], 4)
+    return {'since': T.get('since') or DAY, 'picks': [slim(p) for p in picks], 'byBettor': by}
 
 
 LIMIT = 300_000  # bytes: fantasy2.json loads when the tab opens
@@ -957,7 +1334,7 @@ def main():
         if any(o.get('boost') and o['boost']['n'] < 5 for o in lines):
             notes.append('A next-man-up boost resting on fewer than 5 games is a small sample.')
     # bettors
-    pmd = None if (OFFLINE and not FIX) else bettors(feed, prev)
+    pmd = None if (OFFLINE and not FIX) else bettors(feed, prev, pm_index(load_json(PMF, {})))
     if pmd is None:
         out.update(keep_prev(('bettors', 'excluded', 'copy', 'tracked')))
         for k, d in (('bettors', []), ('excluded', {}), ('copy', []), ('tracked', {'since': DAY, 'picks': [], 'byBettor': {}})):
@@ -968,7 +1345,7 @@ def main():
     else:
         out.update(pmd)
         if pmd['bettors'] and not any(b['open'] for b in pmd['bettors']):
-            notes.append('None of the followed bettors held a game in our leagues ending in the next 3 days when this ran (many bet closer to game time).')
+            notes.append('None of the followed bettors held a game in our leagues today or tomorrow when this ran (many bet closer to game time).')
         if pmd['excluded'].get('unread'):
             notes.append(f"{pmd['excluded']['unread']} leaderboard name{'s' if pmd['excluded']['unread'] != 1 else ''} couldn't be read from Polymarket and {'were' if pmd['excluded']['unread'] != 1 else 'was'} skipped.")
     notes.append('The bettors come only from Polymarket\'s public records (its sports leaderboard and each account\'s public positions). X, Reddit, Action Network, Pikkit and Covers are blocked here, and self-posted records can\'t be verified.')

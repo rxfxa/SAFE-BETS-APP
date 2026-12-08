@@ -1176,7 +1176,7 @@ let slip=store.get('slip',[]),baseKey=store.get('base',null),saved=store.get('sa
 const saveSlip=()=>{store.set('slip',slip);store.set('base',baseKey);};
 // Tabs sit in a fixed order so related ones stay together: find a bet → your bets → games by sport → tools.
 // Known keys (including module tabs: soccerparlays, odds, sim) always take their place here; other keys use registerTab's `after`.
-const TAB_ORDER=['ask','ff-startsit','ff-trade','ff-rate','ff-rank','insights','propan','explorer','slate','sharp','news','builder','players','statx','trending','soccerparlays','lottos','polymarket','plan','parlays','props','firsttd','fantasy','fantasy2','mine','slipcheck','pastslips','soccer','nba','nfl','nhl','ncaaf','injuries','ufc','upsets','pattern','trends','bodyclock','odds','sim','lab','plans'];
+const TAB_ORDER=['ask','ff-startsit','ff-trade','ff-rate','ff-rank','insights','propan','explorer','slate','sharp','news','builder','players','statx','trending','checker','soccerparlays','lottos','polymarket','plan','parlays','props','firsttd','fantasy','fantasy2','mine','slipcheck','pastslips','soccer','nba','nfl','nhl','ncaaf','injuries','ufc','upsets','pattern','trends','bodyclock','odds','sim','lab','plans'];
 const TABS=[['trending','🔥 Trending'],['parlays','🎯 Best Parlays'],['props','🏀 NBA Props'],['fantasy','🧩 Fantasy Parlay'],['mine','⭐ My Parlays'],['soccer','⚽ Soccer Games'],['nba','🏀 NBA'],['nfl','🏈 NFL'],['nhl','🏒 NHL'],['ncaaf','🎓 College FB'],['lab','⚡ Sharp Lab']];
 const CUSTOM={},tabParams={};
 function registerTab(t){
@@ -1193,7 +1193,7 @@ function goTab(key,params){if(!inMode(key)){mode=modeOf(key)==='fantasy'?'fantas
 function applyTheme(){document.documentElement.classList.add('dark');document.body.classList.add('dark');}
 $('q').oninput=e=>{q=e.target.value.toLowerCase().trim();render();};
 const TAB_GROUP={ask:'research',insights:'research',propan:'research',explorer:'research',slate:'research',sharp:'research',news:'research',builder:'research',players:'research',statx:'research',
-  'ff-startsit':'ff','ff-trade':'ff','ff-rate':'ff','ff-rank':'ff',plans:'tools',trending:'bets',ufc:'bets',upsets:'bets',pattern:'bets',trends:'bets',bodyclock:'bets',soccerparlays:'bets',lottos:'bets',polymarket:'bets',plan:'bets',parlays:'bets',props:'bets',firsttd:'bets',fantasy:'bets',fantasy2:'bets',mine:'mine',pastslips:'mine',slipcheck:'mine',soccer:'games',nba:'games',nfl:'games',nhl:'games',ncaaf:'games',injuries:'games',odds:'tools',sim:'tools',lab:'tools'};
+  'ff-startsit':'ff','ff-trade':'ff','ff-rate':'ff','ff-rank':'ff',plans:'tools',trending:'bets',checker:'bets',ufc:'bets',upsets:'bets',pattern:'bets',trends:'bets',bodyclock:'bets',soccerparlays:'bets',lottos:'bets',polymarket:'bets',plan:'bets',parlays:'bets',props:'bets',firsttd:'bets',fantasy:'bets',fantasy2:'bets',mine:'mine',pastslips:'mine',slipcheck:'mine',soccer:'games',nba:'games',nfl:'games',nhl:'games',ncaaf:'games',injuries:'games',odds:'tools',sim:'tools',lab:'tools'};
 const TAB_GROUPNAME={research:'Research',ff:'Fantasy football',bets:'Safe Bets picks',mine:'Your bets',games:'Games',tools:'Tools'};
 // in fantasy mode the shared screens sit with the fantasy ones
 const groupOf=k=>mode==='fantasy'?(k==='ask'?'research':'ff'):(TAB_GROUP[k]||'bets');
@@ -1232,6 +1232,7 @@ Object.assign(TAB_ICON,{
   'ff-trade':'<path d="M4 8.5h13.5l-3.2-3.2M20 15.5H6.5l3.2 3.2"/>',
   'ff-rate':'<path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/>',
   'ff-rank':'<path d="M5 20V10M10 20V4M15 20v-7M20 20v-4"/>'});
+TAB_ICON.checker='<path d="M12 3.2 19 6v5.6c0 4.3-2.9 7.6-7 9.2-4.1-1.6-7-4.9-7-9.2V6z"/><path d="m8.8 12.2 2.3 2.3 4.3-4.6"/>';
 TAB_ICON.fantasy2='<path d="M3.5 13h17M5.5 13v6M18.5 13v6M3.5 16.5h17"/><circle cx="8.5" cy="6.8" r="2.3"/><circle cx="15.5" cy="6.8" r="2.3"/>';
 TAB_ICON.pointlottos=TAB_ICON.lotto=TAB_ICON.lottos;TAB_ICON.bodyclock='<path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z"/><path d="M16.5 3.5v3M15 5h3"/>';TAB_ICON.ufc=TAB_ICON.injuries;TAB_ICON.upsets=TAB_ICON.fantasy;TAB_ICON.pattern=TAB_ICON.trending;TAB_ICON.trends=TAB_ICON.trending;TAB_ICON.injury=TAB_ICON.injuries;TAB_ICON.firsttd=TAB_ICON.nfl;
 // "🔥 Trending" -> icon span (keeps the emoji as hidden text, so the label's text stays exactly as registered) + " Trending"
@@ -1464,7 +1465,9 @@ let trView=store.get('trView','trend');
 function wireTr(){
   const sg=$('trSeg');if(sg)sg.onclick=e=>{const b=e.target.closest('button');if(!b)return;trView=b.dataset.v;store.set('trView',trView);renderTrending();};
   const nb=$('mpNbaSeg');if(nb)nb.onclick=e=>{const b=e.target.closest('button');if(!b)return;mpNbaMode=b.dataset.v;store.set('mpNba',mpNbaMode);renderTrending();};}
+let trSeenP=null;
 function renderTrending(){
+  {const tp=tabParams.trending;if(tp&&tp!==trSeenP&&(tp.view==='picks'||tp.view==='trend')){trSeenP=tp;trView=tp.view;store.set('trView',trView);}}  // goTab('trending',{view}) opens that view once
   const soon=gamesFor(g=>priced(g)&&inWin(g)).slice(0,10);
   const locks=[];for(const g of DATA.games){if(!priced(g)||!inWin(g))continue;const m=marketsFor(g);for(const k of ['H','A']){if(!m.find(x=>x.key===k))continue;const p=p1(g,k);if(p>=.8&&p<=.95)locks.push({g,k,p,label:m.find(x=>x.key===k).label});}}
   locks.sort((a,b)=>b.p-a.p);
@@ -1612,7 +1615,7 @@ function renderFantasy(){
   const HY=[5,10,15].map(n=>buildTicket({n,sports:fz.sports,minP:.6,target:.7,propsOnly:false,perPlayer:1,perGame:fz.sports.length===1?3:2,seed:fzSeed}));
   html+=`<h2>High-yield tickets <small>${fz.sports.length===5?'mixed sports':fz.sports.map(s=>(allS.find(a=>a[0]===s)||[,s])[1]).join(' + ')} · bigger payouts</small></h2><div class="grid">${HY.map((T,i)=>ticketCard('hy'+[5,10,15][i],`High yield · ${[5,10,15][i]} legs`,T,'Legs around 70% each. Long shots by design, with a real payout if it lands.')).join('')}</div>
    <div class="note">Every extra leg cuts the chance of hitting. Treat 10 and 15 leggers as small-stake lottery tickets.</div>`;
-  html+=sgpHTML(allS)+helpHTML()+megaHTML()+stackHTML()+recLegsHTML()+recsHTML(id=>!/^mp-|^up|^pt-|^f2-/.test(id));
+  html+=sgpHTML(allS)+helpHTML()+megaHTML()+stackHTML()+recLegsHTML()+recsHTML(id=>!/^mp-|^up|^pt-|^f2-|^nd-/.test(id));
   $('main').innerHTML=html;wireFz();
 }
 // same game parlay: every leg from one game, same scroller and style as the fantasy parlay
@@ -1815,11 +1818,14 @@ function saveSubs(){SUBS.day=dayOf(now());store.set('subs',SUBS);}
 // the kind of a leg, for lessons ("rebounds legs have been missing"). Fantasy 2.0's saved parlays (fantasy2.js, tab 'fantasy2') are left
 // out of the lessons: their chances are box-score estimates, not the engine's prices, so they would skew the engine's swap ranking
 const isF2rec=P=>!!P&&(P.tab==='fantasy2'||/^f2-/.test(String(P.id||'')));
+// the Parlay Checker's next-day parlays (checker.js, tab 'nextday') are left out too: the next morning's My Parlay Picks for the same day
+// are built the same way, mostly from the same legs, so counting both would weigh those legs twice
+const isNDrec=P=>!!P&&(P.tab==='nextday'||/^nd-/.test(String(P.id||'')));
 function legKind(L){const k=String(L.key);if(/^[PU]:/.test(k)){const i=pLegInfo(k);const st=i?i.pl.stat:(L.player&&L.player.stat);return 'player '+(STATN[st]||st||'prop')+(k[0]==='U'?' (under)':'');}
   return /^CS/.test(k)?'exact score':/^[HA]$/.test(k)?'moneyline':/^[HA]\+1\.5$/.test(k)?'+1.5 handicap':/^DC/.test(k)?'double chance':/^[HA]2$|^[HA]\d/.test(k)?'win by margin':/^[OU]\d/.test(k)?(k[0]==='O'?'over':'under')+' total':/^D$/.test(k)?'draw':/^BTTS/.test(k)?'both teams score':'other';}
 let LESS=null,LESSD=null;
 function lessons(){if(LESSD===DATA.recs)return LESS;LESSD=DATA.recs;const m=new Map();
-  for(const d of (DATA.recs&&DATA.recs.days)||[])for(const P of d.parlays||[]){if(isF2rec(P))continue;for(const L of P.legs||[]){if(L.res!==true&&L.res!==false)continue;const k=legKind(L),x=m.get(k)||{k,n:0,w:0,exp:0};x.n++;if(L.res)x.w++;x.exp+=+L.p||0;m.set(k,x);}}
+  for(const d of (DATA.recs&&DATA.recs.days)||[])for(const P of d.parlays||[]){if(isF2rec(P)||isNDrec(P))continue;for(const L of P.legs||[]){if(L.res!==true&&L.res!==false)continue;const k=legKind(L),x=m.get(k)||{k,n:0,w:0,exp:0};x.n++;if(L.res)x.w++;x.exp+=+L.p||0;m.set(k,x);}}
   return LESS=[...m.values()].map(x=>({...x,rate:x.w/x.n,expRate:x.exp/x.n,gap:x.w/x.n-x.exp/x.n})).sort((a,b)=>a.gap-b.gap);}
 const lessonOf=L=>{const x=(lessons()||[]).find(y=>y.k===legKind(L));return x&&x.n>=4?x:null;};
 function legInfoOf(L){if(isP(L.key)){const i=pLegInfo(L.key);return i?{player:i.pl,under:!!i.under}:null;}return null;}
@@ -1838,7 +1844,7 @@ function subCands(legs,i,cardId){
   const sports=new Set(legs.map(x=>(gameById(x.gid)||{}).sport).filter(Boolean));
   const games=DATA.games.filter(g=>openG(g)&&(sameGame?g.id===L.gid:(day?dayOf(startMs(g))===day:startMs(g)-now()<=48*3600e3))&&sports.has(g.sport));
   const out=[],base=others.length?parlayProb(others).p:1;
-  const per=new Map();legs.forEach(x=>per.set(x.gid,(per.get(x.gid)||0)+1));const maxPer=Math.max(...per.values()),cover=/^mp-nba/.test(cardId)&&per.get(L.gid)===1;
+  const per=new Map();legs.forEach(x=>per.set(x.gid,(per.get(x.gid)||0)+1));const maxPer=Math.max(...per.values()),cover=/^(mp|nd)-nba/.test(cardId)&&per.get(L.gid)===1;
   const take=x=>{if(!(x.p>0)||clashes(x,others))return;if(!sameGame&&x.gid!==L.gid&&(others.filter(o=>o.gid===x.gid).length>=maxPer||cover))return;if(!isP(x.key)&&!isP(L.key)&&others.some(o=>o.gid===x.gid)){const a=parlayProb([...others,x]).p;if(!(a>0)||a>=base*.995)return;}
     x.d=Math.abs(x.p-Lp)+(x.gid===L.gid?0:.004)+((gameById(x.gid)||{}).sport===(gameById(L.gid)||{}).sport?0:.02);out.push(x);};
   const pl0=isP(L.key)&&legInfoOf(L);
@@ -2125,9 +2131,10 @@ document.addEventListener('input',e=>{const t=e.target;if(t.id==='stkL'){$('stkL
 document.addEventListener('change',e=>{const t=e.target;if(t.id==='stkL'){stk.legs=+t.value;store.set('stk',stk);renderFantasy();}if(t.id==='stkG'){stk.games=+t.value;store.set('stk',stk);renderFantasy();}});
 // ---------------- how our parlays did (recs.json: every parlay the app made each day, graded the next morning) ----------------
 const REC_TYPE=id=>/^mp-exact/.test(id)?'Exact score':/^mp-sgp|^sgp/.test(id)?'Same game':/^mp-mixed/.test(id)?'10-leg mix':/^mp-nba/.test(id)?'NBA props (picks)':/^mp-dog|^up/.test(id)?'Underdogs / upsets':
-  /^stk/.test(id)?'Duo / trio stacks':/^mega/.test(id)?'20-leg combo':/^pt-/.test(id)?'Weekend patterns':/^fantasy$/.test(id)?'Fantasy':/^hy/.test(id)?'High yield':/^p[sh]\d|^fs/.test(id)?'NBA props tickets':/^f2-/.test(id)?'Fantasy 2.0':'Other';
-// a missed parlay's replacement: today's parlay of the same kind on the same page (not for Fantasy 2.0, made on its own tab, or 'Other')
-const REC_REPL=t=>t!=='Other'&&t!=='Fantasy 2.0';
+  /^stk/.test(id)?'Duo / trio stacks':/^mega/.test(id)?'20-leg combo':/^pt-/.test(id)?'Weekend patterns':/^fantasy$/.test(id)?'Fantasy':/^hy/.test(id)?'High yield':/^p[sh]\d|^fs/.test(id)?'NBA props tickets':/^f2-/.test(id)?'Fantasy 2.0':/^nd-/.test(id)?'Next day parlays':'Other';
+// a missed parlay's replacement: today's parlay of the same kind on the same page (not for Fantasy 2.0 or the Parlay Checker's next-day
+// parlays, made on their own tabs, or 'Other')
+const REC_REPL=t=>t!=='Other'&&t!=='Fantasy 2.0'&&t!=='Next day parlays';
 function recsHTML(only){
   const R=DATA.recs;if(!R||!Array.isArray(R.days)||!R.days.length)return '';
   const days=R.days.filter(d=>d.parlays&&d.parlays.some(P=>P.result==='won'||P.result==='lost')).slice(-7);
@@ -2139,7 +2146,7 @@ function recsHTML(only){
   return `<h2>How our parlays did <small>last ${days.length} day${days.length===1?'':'s'}, graded from final scores and box scores</small></h2>
    <div class="panel" style="padding:2px 14px">${[...tally.entries()].map(([t,x])=>`<div class="mrow"><div class="lbl">${esc(t)}<small>won ${x.w} of ${x.n} · ${t==='Fantasy 2.0'?'our box-score estimates expected':'the model expected'} ${x.exp.toFixed(1)}</small></div><span class="hit ${x.w?'h-hi':'h-lo'}">${x.w}/${x.n}</span><span></span></div>`).join('')||'<div class="empty" style="border:0">Nothing graded yet.</div>'}</div>
    ${(()=>{const Ls=(lessons()||[]).filter(x=>x.n>=4);if(!Ls.length)return '';return `<div class="sec">Lessons so far</div><div class="panel" style="padding:2px 14px">${Ls.map(x=>`<div class="mrow"><div class="lbl">${esc(x.k)} legs<small>hit ${x.w} of ${x.n} (${pct(x.rate)}) vs ${pct(x.expRate)} the model expected${x.gap<-.15?' · next time: take a lower line or a different kind of leg; the swap list now marks these':x.gap>.1?' · these have beaten their prices':''}</small></div><span class="hit ${x.gap<-.15?'h-lo':x.gap>.1?'h-hi':'h-mid'}">${x.gap>=0?'+':''}${Math.round(x.gap*100)}</span><span></span></div>`).join('')}</div>`;})()}
-   <div class="sec">${esc(dayLabel(last.day))}</div><div class="grid">${ps.map(P=>`<div class="pc"><div class="pchead"><span class="pctitle">${esc(P.title)}</span><span class="hit ${P.result==='won'?'h-hi':P.result==='lost'?'h-lo':'h-mid'}">${P.result==='won'?'Hit':P.result==='lost'?'Missed':'Not graded'}</span></div>
+   <div class="sec">${esc(dayLabel(last.day))}</div><div class="grid">${ps.map(P=>`<div class="pc"><div class="pchead"><span class="pctitle">${esc(isNDrec(P)&&!/^next day\b/i.test(String(P.title))?`Next day · ${P.title}`:P.title)}</span><span class="hit ${P.result==='won'?'h-hi':P.result==='lost'?'h-lo':'h-mid'}">${P.result==='won'?'Hit':P.result==='lost'?'Missed':'Not graded'}</span></div>
      <div class="reclegs">${P.legs.map(legRow).join('')}</div>${P.result==='lost'?`<div class="why">Missed on ${esc(P.legs.filter(L=>L.res===false).length)} leg${P.legs.filter(L=>L.res===false).length===1?'':'s'}.${REC_REPL(REC_TYPE(P.id))?` Today's ${esc(REC_TYPE(P.id))} parlay is the replacement.`:''}</div>`:''}</div>`).join('')}</div>
    <div class="note">Each morning the app saves every parlay it recommends; the next morning each leg is graded from the final score (game lines) or the ESPN box score (player props). A missed parlay is replaced by that day's new parlay of the same kind.</div>`;}
 function forSure(){
@@ -2693,6 +2700,8 @@ const SB={version:2,NSIM,
   // the engine the research screens read (all read-only helpers; see docs/pro-interface.md)
   engine:{LADDER,STATN,YARDS,STAT_PREF,BLOW,SPORTNAME,isP,nameKey:x=>nameKey(x),tdSlug:x=>tdSlug(x),playerById,pLegInfo,playerLegs,playerP,playerParts,playerMeans,recentOf,last4Of,
     teamCtx,closeOf,legMeta,legRho,pairRow,helpWhy:(r,a,b)=>helpWhy(r,a,b),buildTicket,subCands,simJoint,lessons,legKind,myPicks,dayOf,nextDay,dayGames,
+    // My Parlay Picks' parlays built for any day (read-only; the Parlay Checker's next-day cards) and the legs a card last drew (after swaps)
+    buildPicks:day=>buildMyPicks(day),card:id=>autoCache[id]||null,
     get injuries(){return INJ_LAST},get nflByTd(){return DATA.nflByTd||null},calibY,jointP,p2am,fmtAm}};
 let SEASONP=null;
 window.SB=SB;
@@ -2862,6 +2871,7 @@ window.__fm2={legMeta,legRho,jointP,bvnP,gameJoint,helpPairs,helpGroups,sgpTicke
 <script src="statx.js"></script>
 <script src="ffb.js"></script>
 <script src="fantasy2.js"></script>
+<script src="checker.js"></script>
 <script src="pastslips.js"></script>
 </body>
 </html>

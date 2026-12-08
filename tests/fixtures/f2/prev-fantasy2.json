@@ -16,7 +16,8 @@
     "url": "https://polymarket.com/event/x",
     "cond": "0xed7b277a2e78697833290d6976df711364992cfe3bc56602c8920065873b8b51",
     "oi": 1,
-    "res": null
+    "res": null,
+    "kind": "single"
    },
    {
     "day": "2026-11-21",
@@ -30,7 +31,8 @@
     "url": "https://polymarket.com/event/x",
     "cond": "0xd99796f46bfcd55eed09d191cd421233aa28ecb9a184bb98173dbb19cd392a77",
     "oi": 0,
-    "res": null
+    "res": null,
+    "kind": "single"
    },
    {
     "day": "2026-10-01",
@@ -44,7 +46,8 @@
     "url": "https://polymarket.com/event/x",
     "cond": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c009",
     "oi": 0,
-    "res": null
+    "res": null,
+    "kind": "single"
    },
    {
     "day": "2026-11-20",
@@ -58,7 +61,8 @@
     "url": "https://polymarket.com/event/x",
     "cond": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c00a",
     "oi": 0,
-    "res": true
+    "res": true,
+    "kind": "single"
    },
    {
     "day": "2026-11-22",
@@ -72,6 +76,166 @@
     "url": "https://polymarket.com/event/x",
     "cond": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c00b",
     "oi": 0,
+    "res": null,
+    "kind": "single"
+   },
+   {
+    "day": "2026-11-22",
+    "kind": "single",
+    "wallet": "0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f206",
+    "name": "fixture-sharp-b",
+    "title": "Will FC Twente vs. PSV end in a draw?",
+    "outcome": "Yes",
+    "price": 0.25,
+    "league": "soccer",
+    "end": "2026-11-22",
+    "url": "https://polymarket.com/event/x",
+    "cond": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c021",
+    "oi": 0,
+    "res": null
+   },
+   {
+    "day": "2026-11-20",
+    "kind": "combo",
+    "wallet": "0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f206",
+    "name": "fixture-sharp-b",
+    "title": "2-leg Polymarket parlay: Knicks (Celtics vs. Knicks) + Wizards (Bulls vs. Wizards)",
+    "outcome": "All legs",
+    "price": 0.3,
+    "stake": "$1k-10k",
+    "league": "nba",
+    "end": "2026-11-21",
+    "url": "https://polymarket.com/profile/0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f206",
+    "cond": "0x03c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c020",
+    "oi": 0,
+    "legs": [
+     {
+      "title": "Celtics vs. Knicks",
+      "outcome": "Knicks",
+      "market": "ml",
+      "side": null,
+      "line": null,
+      "league": "nba",
+      "gid": null,
+      "key": null,
+      "end": "2026-11-21",
+      "url": "https://polymarket.com/event/x",
+      "cond": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c031",
+      "oi": 0,
+      "res": null
+     },
+     {
+      "title": "Bulls vs. Wizards",
+      "outcome": "Wizards",
+      "market": "ml",
+      "side": null,
+      "line": null,
+      "league": "nba",
+      "gid": null,
+      "key": null,
+      "end": "2026-11-21",
+      "url": "https://polymarket.com/event/x",
+      "cond": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c032",
+      "oi": 1,
+      "res": null
+     }
+    ],
+    "res": null
+   },
+   {
+    "day": "2026-11-22",
+    "kind": "combo",
+    "wallet": "0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f205",
+    "name": "0xf2f2…f205",
+    "title": "2-leg Polymarket parlay: Pistons (Pistons vs. Raptors) + Nuggets (Nuggets vs. Rockets)",
+    "outcome": "All legs",
+    "price": 0.4,
+    "stake": "$1k-10k",
+    "league": "nba",
+    "end": "2026-11-22",
+    "url": "https://polymarket.com/profile/0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f205",
+    "cond": "0x03c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c022",
+    "oi": 0,
+    "legs": [
+     {
+      "title": "Pistons vs. Raptors",
+      "outcome": "Pistons",
+      "market": "ml",
+      "side": null,
+      "line": null,
+      "league": "nba",
+      "gid": null,
+      "key": null,
+      "end": "2026-11-22",
+      "url": "https://polymarket.com/event/x",
+      "cond": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c033",
+      "oi": 0,
+      "res": null
+     },
+     {
+      "title": "Nuggets vs. Rockets",
+      "outcome": "Nuggets",
+      "market": "ml",
+      "side": null,
+      "line": null,
+      "league": "nba",
+      "gid": null,
+      "key": null,
+      "end": "2026-11-22",
+      "url": "https://polymarket.com/event/x",
+      "cond": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c034",
+      "oi": 0,
+      "res": null
+     }
+    ],
+    "res": null
+   },
+   {
+    "day": "2026-11-21",
+    "kind": "combo",
+    "wallet": "0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f207",
+    "name": "fixture-sharp-c",
+    "title": "2-leg Polymarket parlay: Kings (Lakers vs. Kings) + Thunder (Thunder vs. Pelicans)",
+    "outcome": "All legs",
+    "price": 0.35,
+    "stake": "$1k-10k",
+    "league": "nba",
+    "end": "2026-11-21",
+    "url": "https://polymarket.com/profile/0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f207",
+    "cond": "0x03c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c021",
+    "oi": 0,
+    "legs": [
+     {
+      "title": "Lakers vs. Kings",
+      "outcome": "Kings",
+      "market": "ml",
+      "side": null,
+      "line": null,
+      "league": "nba",
+      "gid": null,
+      "key": null,
+      "end": "2026-11-21",
+      "url": "https://polymarket.com/event/x",
+      "cond": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c035",
+      "oi": 1,
+      "res": null
+     },
+     {
+      "title": "Thunder vs. Pelicans",
+      "outcome": "Thunder",
+      "market": "ml",
+      "side": null,
+      "line": null,
+      "league": "nba",
+      "gid": null,
+      "key": null,
+      "end": "2026-11-21",
+      "url": "https://polymarket.com/event/x",
+      "cond": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c036",
+      "oi": 0,
+      "res": null
+     }
+    ],
     "res": null
    }
   ],

@@ -35,7 +35,7 @@
   // Free (owner, 2026-11-25): odds only (Games, the sport tabs, game pages, Odds tools), the parlay builder without
   // Generate, and yesterday's settled slips (Past Slips). No generated parlays, picks or leans: `picks` is that pseudo-screen.
   const NEED = { slate: 0, soccer: 0, nba: 0, nfl: 0, nhl: 0, ncaaf: 0, odds: 0, builder: 0, pastslips: 0, plans: 0, trending: 2, picks: 2, 'ff-startsit': 1, 'ff-trade': 1, 'ff-rate': 1, 'ff-rank': 1, fantasy: 1, players: 1, mine: 1,
-    slipcheck: 3, sim: 3, pattern: 3, trends: 3, upsets: 3, statx: 3, bodyclock: 3, fantasy2: 2 };
+    slipcheck: 3, sim: 3, pattern: 3, trends: 3, upsets: 3, statx: 3, bodyclock: 3, fantasy2: 2, checker: 2 };
   const needOf = k => (k in NEED ? NEED[k] : 2);
   const FREE_LINE = "Free: odds (Games, the sport tabs, game pages), the parlay builder and yesterday's settled slips.";
   // buttons that run the simulations: 500,000 runs and Watch live on every card, the soccer tab's simulate button

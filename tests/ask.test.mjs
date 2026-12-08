@@ -754,6 +754,35 @@ const lastBD = page => page.evaluate(() => {
   await browser.close();
 }
 
+// ---------------------------------------------------------------- 2c. the Parlay Checker's next-day parlays saved next to My Parlay Picks
+// The runs save them under the same day: the day before's snapshot first (tools/recs_merge.mjs mergeTab), then the day's own
+// (mergeSnapshot) appends My Parlay Picks. Here the copies share the titles (as older saves do) and, made on older prices, all won.
+{
+  const { mergeTab, mergeSnapshot } = await import('../tools/recs_merge.mjs');
+  const J2 = x => JSON.parse(JSON.stringify(x)), base = JSON.parse(FX('recs-askbd-2026-11-23.json')), mp = base.days.find(d => d.day === '2026-11-22').parlays.filter(P => /^mp-/.test(P.id));
+  const nd = mp.map(P => ({ ...J2(P), id: 'nd-' + P.id.slice(3), tab: 'nextday', result: 'won', legs: P.legs.map(L => ({ ...L, res: true })) }));
+  const R = { ...base, days: base.days.filter(d => d.day !== '2026-11-22').map(J2) };
+  mergeTab(R, '2026-11-22', nd, 'nextday', 'x'); mergeSnapshot(R, '2026-11-22', J2(mp), 'y');
+  const { page, errors, browser } = await open({ width: 390, tab: 'ask', notFound: ['mypicks.json'], pins: { 'news.json': 'news-2026-11-24.json' },
+    before: async pg => { await pg.route(/\/recs\.json(\?.*)?$/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(R) })); } });
+  await page.waitForFunction(() => window.__ask && window.SB && SB.DATA && SB.DATA.recs && SB.DATA.recs.days, null, { timeout: 20000 });
+  const N = await page.evaluate(titles => {
+    const A = window.__ask, d22 = SB.DATA.recs.days.find(d => d.day === '2026-11-22').parlays.map(P => P.id);
+    const pick = titles.map(t => ({ t, id: (A.pickRecP('2026-11-22', t).P || {}).id, nd: (A.pickRecP('2026-11-22', `next day ${t}`).P || {}).id }));
+    const tr = k => { const T = A.trackOf(30, k); return { n: T.n, w: T.w, by: T.tally.map(x => `${x.t}:${x.w}/${x.n}`) }; };
+    const pl = SB.DATA.recs.days.find(d => d.day === '2026-11-22').parlays.find(P => /^mp-/.test(P.id) && P.legs.some(L => L.player && L.player.name));
+    const L0 = pl && pl.legs.find(L => L.player && L.player.name), rl = L0 ? ['2026-11-22', '2026-11-23'].map(d => A.recLegsFor(L0.player.name, d)).find(x => x.length) || [] : [];
+    return { order: d22.slice(0, 2), pick, exact: tr('exact score'), dog: tr('underdog'), sgp: tr('same game'), next: tr('next day'), all: tr(''), rl: rl.map(x => x.P.id) };
+  }, mp.map(P => P.title));
+  check('next-day copies saved first on the day (the runs\' order), with My Parlay Picks\' titles', N.order.every(id => /^nd-/.test(id)), N.order.join());
+  check('Chat review by title: My Parlay Picks\' own parlay, not its next-day copy, for every title; "next day <title>" gives the copy', N.pick.length === 9 && N.pick.every(x => /^mp-/.test(x.id) && x.nd === 'nd-' + x.id.slice(3)), JSON.stringify(N.pick).slice(0, 400));
+  check('Chat track record by kind counts each parlay once (exact score 0 of 3, underdogs 0 of 2, same game 0 of 1; the next-day copies only under "next day")',
+    N.exact.n === 3 && N.exact.w === 0 && N.dog.n === 2 && N.dog.w === 0 && N.sgp.n === 1 && N.next.n === 9 && N.next.w === 9 && N.all.n === 18, JSON.stringify([N.exact, N.dog, N.sgp, N.next.n, N.all.n]));
+  check('a player\'s pre-game line from the app\'s picks comes from My Parlay Picks, not the next-day copy of the same leg', N.rl.length > 0 && /^mp-/.test(N.rl[0]), JSON.stringify(N.rl));
+  check('no page errors (next-day parlays)', errors.length === 0, errors.join(' | '));
+  await browser.close();
+}
+
 // ---------------------------------------------------------------- 3. wide screen
 {
   const { page, errors, browser } = await open({ width: 1440, height: 900, tab: 'ask' });

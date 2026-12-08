@@ -1,5 +1,5 @@
 // Fantasy 2.0's data tool, offline on saved inputs (tests/fixtures/f2, day 2026-11-23): tools/fantasy2.py's lines, parlays,
-// plays, profiles and Polymarket bettors, with the bench detection, hit counts and estimates recomputed here independently
+// plays, profiles and Polymarket bettors (what each pick is: market, side, line, the feed game by a strict match; combos; tracked singles and combos settled), with the bench detection, hit counts and estimates recomputed here independently
 // from the saved box scores; the fallbacks when ESPN or Polymarket can't be read; and tools/recs.mjs saving Fantasy 2.0's
 // parlays and grading them (pra / pr sums, 'espn:<id>' games) on a copy of recs.json with saved ESPN summaries (no network).
 // Run: node tests/fantasy2-tool.test.mjs
@@ -211,16 +211,124 @@ try {
   check('every bettor links his public Polymarket profile; X only as listed', F.bettors.every(b => b.profile === `https://polymarket.com/profile/${b.wallet}` && /^0x[0-9a-f]{40}$/.test(b.wallet) && (b.x === null || typeof b.x === 'string')));
   const BUCKETS = ['under $1k', '$1k-10k', '$10k-50k', '$50k+'];
   const opens = F.bettors.flatMap(b => b.open);
-  check('open picks: our leagues, ending within 3 days, stakes as ranges only, at most 8 each, with links', opens.length >= 4 && F.bettors.every(b => b.open.length <= 8) &&
-    opens.every(o => BUCKETS.includes(o.stake) && o.end >= DAY && o.end <= '2026-11-26' && ['nba', 'nfl', 'ncaaf', 'nhl', 'ufc', 'soccer'].includes(o.league) && /^https:\/\/polymarket\.com\/event\//.test(o.url)) &&
-    !opens.some(o => /Sinner|Cowboys/.test(o.title)));
+  const FEED = J(path.join(FXD, man.feed)).games, gameOf = id => FEED.find(g => g.id === id);
+  const laDay = s => new Date(Date.parse(s) - 8 * 3600e3).toISOString().slice(0, 10);  // Los Angeles (PST in November)
+  const pickDay = o => o.start ? laDay(o.start) : o.date;
+  check('open picks: our leagues, today or tomorrow (Los Angeles day of the game), stakes as ranges only, at most 8 each, with links', opens.length >= 10 && F.bettors.every(b => b.open.length <= 8) &&
+    opens.every(o => BUCKETS.includes(o.stake) && [DAY, '2026-11-24'].includes(pickDay(o)) && ['nba', 'nfl', 'ncaaf', 'nhl', 'ufc', 'soccer'].includes(o.league) && /^https:\/\/polymarket\.com\/event\//.test(o.url)) &&
+    !opens.some(o => /Sinner|Cowboys/.test(o.title)) && opens.some(o => pickDay(o) === DAY) && opens.some(o => pickDay(o) === '2026-11-24'));
   check('stakes: no exact amounts anywhere in the bettors', !JSON.stringify(F.bettors).match(/"(stake|cost_usdc|entry_cost_usdc|current_value|total_cost_usdc)":\s*\d/));
-  check('open picks largest first ($50k+ before $10k-50k ...) and matched to the feed\'s game', (() => { const a = F.bettors.find(b => b.wallet === W('05')).open; return a[0].stake === '$50k+' && a[1].stake === '$10k-50k' && a[0].gid === 'nba-HOU-LAC-2026-11-24' && a[3].gid === null; })());
-  const A = F.bettors.find(b => b.wallet === W('05'));
-  check('combos: only a backed ("Yes") Polymarket parlay with every leg in our leagues', A.combos.length === 1 && A.combos[0].legs.length === 3 && BUCKETS.includes(A.combos[0].stake) && F.bettors.filter(b => b !== A).every(b => !b.combos.length));
-  const cp = F.copy[0];
-  check('copy: the same side held by 2+ followed bettors, with who holds the other side', F.copy.length === 1 && cp.outcome === 'Grizzlies' && cp.holders.join() === ['0xf2f2…f205', 'fixture-sharp-b'].join() && cp.against.join() === 'fixture-sharp-c' && cp.gid === 'nba-CHA-MEM-2026-11-24');
+  // what each pick is and the feed game it is about, worked out by hand from the saved Polymarket rows and the feed
+  // [title start, outcome] -> [market, side, line, gid, key, home, away] (home / away as the market names them, in the feed's orientation)
+  const EXPECT = [
+    ['Clippers vs. Rockets', 'Rockets', 'ml', 'home', null, 'nba-HOU-LAC-2026-11-24', 'H', 'Rockets', 'Clippers'],
+    ['Grizzlies vs. Hornets', 'Grizzlies', 'ml', 'away', null, 'nba-CHA-MEM-2026-11-24', 'A', 'Hornets', 'Grizzlies'],
+    ['Grizzlies vs. Hornets', 'Hornets', 'ml', 'home', null, 'nba-CHA-MEM-2026-11-24', 'H', 'Hornets', 'Grizzlies'],
+    ['Spread: Bucks (-2.5)', 'Bucks', 'spread', 'away', -2.5, 'nba-TOR-MIL-2026-11-24', null, 'Raptors', 'Bucks'],  // off the engine's ladder
+    ['Trail Blazers vs. 76ers: O/U 226.5', 'Over', 'total', 'over', 226.5, 'nba-PHI-POR-2026-11-24', null, '76ers', 'Trail Blazers'],  // NBA totals: no fixed key
+    ['Will Arsenal FC vs. BV Borussia 09 Dortmund end in a draw?', 'Yes', 'ml', 'draw', null, 'soccer-ARS-BVB-2026-11-24', 'D', 'Arsenal FC', 'BV Borussia 09 Dortmund'],
+    ['Will Arsenal FC win on 2026-11-23?', 'Yes', 'ml', 'home', null, null, null, 'Arsenal FC', 'Tottenham Hotspur FC'],  // not in the feed
+    ['Spread: Western Michigan (-6.5)', 'Western Michigan', 'spread', 'home', -6.5, 'ncaaf-WMU-M-OH-2026-11-25', 'H6.5', 'Western Michigan', 'Miami (OH)'],  // on the ladder
+    ['Jazz vs. Lakers', 'Lakers', 'ml', 'home', null, null, null, 'Lakers', 'Jazz'],  // not in the feed
+    ['Will Brentford FC win on 2026-11-23?', 'No', 'other', null, null, 'soccer-BRE-EVE-2026-11-23', 'DCX2', 'Brentford FC', 'Everton FC'],  // not a Brentford win: X2
+    ['Golden Knights vs. Oilers', 'Oilers', 'ml', 'home', null, 'nhl-EDM-VGK-2026-11-25', 'H', 'Oilers', 'Golden Knights'],
+    ['Real Madrid CF vs. PSV: O/U 2.5', 'Over', 'total', 'over', 2.5, 'soccer-RMA-PSV-2026-11-24', 'O2.5', 'Real Madrid CF', 'PSV'],
+    ['Will Manchester City FC win on 2026-11-24?', 'Yes', 'ml', 'home', null, 'soccer-MCI-NAP-2026-11-24', 'H', 'Manchester City FC', 'SSC Napoli'],
+    ['Spread: Arsenal FC (-1.5)', 'Arsenal FC', 'spread', 'home', -1.5, 'soccer-ARS-BVB-2026-11-24', 'H2', 'Arsenal FC', 'BV Borussia 09 Dortmund']];
+  const FIELDS = ['market', 'side', 'line', 'league', 'date', 'start', 'home', 'away', 'gid', 'key'];
+  const legsAll = F.bettors.flatMap(b => b.combos.flatMap(c => c.legs));
+  const described = [...opens, ...legsAll, ...F.copy];
+  const exBad = [];
+  for (const x of described) {
+    const e = EXPECT.find(e => e[0] === x.title && e[1] === x.outcome);
+    if (!e) { exBad.push('unexpected ' + x.title); continue; }
+    const got = [x.market, x.side, x.line, x.gid, x.key, x.home, x.away];
+    if (JSON.stringify(got) !== JSON.stringify(e.slice(2))) exBad.push(`${x.title} / ${x.outcome}: ${JSON.stringify(got)}`);
+  }
+  check('every open pick, combo leg and copy entry says what it is: market, side, signed line, league, date, start, home / away as the market names them',
+    described.length >= 18 && described.every(x => FIELDS.every(f => f in x) && ['ml', 'spread', 'total', 'prop', 'other'].includes(x.market) && /^\d{4}-\d{2}-\d{2}$/.test(x.date)) && !exBad.length, exBad.slice(0, 4).join(' | '));
+  check('every market kind is covered: moneyline, spread on and off the ladder, total with and without a key, a soccer draw, a double chance ("No" on a win), a pick not in the feed',
+    EXPECT.every(e => described.some(x => x.title === e[0] && x.outcome === e[1])));
+  const gidBad = described.filter(x => x.gid).filter(x => { const g = gameOf(x.gid);
+    return !g || g.sport !== ({ ncaaf: 'ncaaf' }[x.league] || x.league) || g.start !== x.start || !nk(g.home.name).includes(nk(x.home).replace(/-(fc|cf)$/, '').split('-').pop()) || !nk(g.away.name).includes(nk(x.away).replace(/^(bv|ssc)-|-(fc|cf)$/g, '').split('-').pop()); });
+  check('feed game ids: the pick\'s game in the feed (same sport, the feed\'s start, its home team is the pick\'s home)', !gidBad.length, gidBad.map(x => x.title).join(', '));
+  const notFeed = described.filter(x => !x.gid);
+  check('picks the feed doesn\'t carry have no game id and no key (Arsenal vs. Tottenham on Nov 23, the Lakers on Nov 23)', notFeed.length >= 3 && notFeed.every(x => x.key === null) &&
+    !FEED.some(g => g.sport === 'nba' && g.home.abbr === 'LAL' && g.start.startsWith('2026-11-24')) && !FEED.some(g => g.sport === 'soccer' && g.home.abbr === 'ARS' && g.start.startsWith('2026-11-23')));
+  check('open picks largest first ($50k+ before $10k-50k ...)', (() => { const a = F.bettors.find(b => b.wallet === W('05')).open; return a[0].stake === '$50k+' && a[1].stake === '$10k-50k' && a[0].gid === 'nba-HOU-LAC-2026-11-24'; })());
+  const A = F.bettors.find(b => b.wallet === W('05')), SB2 = F.bettors.find(b => b.wallet === W('06'));
+  check('combos: only backed ("Yes") Polymarket parlays with every leg in our leagues (…05\'s three-game parlay; not the same held as "No", not the one with a tennis leg)',
+    A.combos.length === 1 && A.combos[0].legs.length === 3 && BUCKETS.includes(A.combos[0].stake) && SB2.combos.length === 1 && SB2.combos[0].legs.length === 2 &&
+    F.bettors.filter(b => b !== A && b !== SB2).every(b => !b.combos.length) && F.bettors.every(b => b.combos.every(c => c.legs.every(l => l.res === null && /^https:\/\/polymarket\.com\/event\//.test(l.url) && l.cond))));
+  check('a combo with legs in the feed: each leg has its feed game and key; a leg the feed doesn\'t carry has none', A.combos[0].legs.every(l => l.gid && l.key) && SB2.combos[0].legs.filter(l => l.gid).length === 1);
+  const [cd, cg] = F.copy;
+  check('copy: the same side held by 2+ followed bettors (the draw, then the Grizzlies), with who holds the other side', F.copy.length === 2 &&
+    cd.side === 'draw' && cd.key === 'D' && cd.gid === 'soccer-ARS-BVB-2026-11-24' && cd.holders.join() === ['0xf2f2…f205', 'fixture-sharp-b'].join() && !cd.against.length &&
+    cg.outcome === 'Grizzlies' && cg.holders.join() === ['0xf2f2…f205', 'fixture-sharp-b'].join() && cg.against.join() === 'fixture-sharp-c' && cg.gid === 'nba-CHA-MEM-2026-11-24' && cg.key === 'A');
   check('no followed bettor\'s reasons mention an all-time loss (those accounts are left out)', F.bettors.every(b => !/is a loss/.test(b.why)));
+  {
+    // strict matching (tools/fantasy2.py match_game, as sharp.js): both teams, the date, one game only
+    const py = `
+import importlib.util, json
+spec = importlib.util.spec_from_file_location('f2', 'tools/fantasy2.py'); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+feed = json.load(open(${JSON.stringify(path.join(FXD, man.feed))}))['games']
+def mg(sport, home, away, date=None, start=None, f=feed):
+    r = m.match_game({'sport': sport, 'date': date, 'start': start, 'home': home, 'away': away}, f)
+    return [r[0]['id'], r[1]] if r else None
+T = lambda a, n: {'abbr': a, 'name': n}
+o = {}
+o['exact'] = mg('nba', T('CHA', 'Hornets'), T('MEM', 'Grizzlies'), date='2026-11-23')
+o['swapped'] = mg('nba', T('MEM', 'Grizzlies'), T('CHA', 'Hornets'), date='2026-11-23')
+o['gamma'] = mg('nba', T('CHA', 'Hornets'), T('MEM', 'Grizzlies'), start='2026-11-24T02:00:00Z')
+o['late'] = mg('nba', T('CHA', 'Hornets'), T('MEM', 'Grizzlies'), start='2026-11-24T07:00:00Z')
+o['wrongDay'] = mg('nba', T('CHA', 'Hornets'), T('MEM', 'Grizzlies'), date='2026-11-25')
+o['wrongSport'] = mg('nhl', T('CHA', 'Hornets'), T('MEM', 'Grizzlies'), date='2026-11-23')
+o['betis'] = mg('soccer', T('BET', 'Real Betis'), T('PSV', 'PSV'), date='2026-11-24')
+o['madrid'] = mg('soccer', T('RMA', 'Real Madrid CF'), T('PSV', 'PSV'), date='2026-11-24')
+o['oneSide'] = mg('soccer', T('LIV', 'Liverpool FC'), T('NAP', 'SSC Napoli'), date='2026-11-24')
+o['nickOnly'] = mg('ncaaf', T('XYZ', 'Broncos'), T('QQQ', 'RedHawks'), date='2026-11-24')
+o['nickBacked'] = mg('ncaaf', T('WMICH', 'Broncos'), T('QQQ', 'RedHawks'), date='2026-11-24')
+g = next(x for x in feed if x['id'] == 'nba-CHA-MEM-2026-11-24')
+o['tie'] = mg('nba', T('CHA', 'Hornets'), T('MEM', 'Grizzlies'), date='2026-11-23', f=[g, dict(g, id='nba-CHA-MEM-copy')])
+o['bothWays'] = mg('nba', T('CHA', 'Hornets'), T('MEM', 'Grizzlies'), date='2026-11-23', f=[g, dict(g, id='nba-MEM-CHA-x', home=g['away'], away=g['home'])])
+pmi = {}
+d = lambda *a, **k: {x: v for x, v in m.describe(*a, feed, pmi, **k).items() if x in ('market', 'side', 'line', 'gid', 'key', 'home', 'away', 'player', 'stat')}
+o['spreadDog'] = d('nba-mem-cha-2026-11-23-spread-away-5pt5', 'nba-mem-cha-2026-11-23', 'Spread: Grizzlies (-5.5)', 'Grizzlies vs. Hornets', 'Hornets', 1)
+o['spreadFav'] = d('nba-mem-cha-2026-11-23-spread-away-5pt5', 'nba-mem-cha-2026-11-23', 'Spread: Grizzlies (-5.5)', 'Grizzlies vs. Hornets', 'Grizzlies', 0)
+o['noDraw'] = d('ucl-ars-bvb-2026-11-24-draw', 'ucl-ars-bvb-2026-11-24', 'Will Arsenal FC vs. BV Borussia 09 Dortmund end in a draw?', 'Arsenal FC vs. BV Borussia 09 Dortmund', 'No', 1)
+o['under'] = d('ucl-ars-bvb-2026-11-24-total-3pt5', 'ucl-ars-bvb-2026-11-24-more-markets', 'Arsenal FC vs. BV Borussia 09 Dortmund: O/U 3.5', 'Arsenal FC vs. BV Borussia 09 Dortmund - More Markets', 'Under', 1)
+o['prop'] = d('nba-mem-cha-2026-11-23-points-ja-morant-24pt5', 'nba-mem-cha-2026-11-23-player-props', 'Ja Morant: Points O/U 24.5', 'Grizzlies vs. Hornets - Player Props', 'Over', 0, smt='points', mline=24.5)
+o['lookalike'] = d('ucl-bet-psv-2026-11-24', 'ucl-bet-psv-2026-11-24', 'Will Real Betis win on 2026-11-24?', 'Real Betis vs. PSV', 'Yes', 0)
+# both teams to score (a real Polymarket market slug '<game>-btts'): Yes / No, never a moneyline by outcome order; the same as a
+# combo leg (sports_market_type 'both_teams_to_score'); other markets of their own ('-halftime-result', '-first-to-score') and a
+# Yes / No market with no kind are no moneyline either
+BT = ('ucl-ars-bvb-2026-11-24-btts', 'ucl-ars-bvb-2026-11-24-more-markets', 'Arsenal FC vs. BV Borussia 09 Dortmund: Both Teams to Score', 'Arsenal FC vs. BV Borussia 09 Dortmund - More Markets')
+o['bttsYes'] = d(*BT, 'Yes', 0)
+o['bttsNo'] = d(*BT, 'No', 1)
+o['bttsCombo'] = d('ucl-ars-bvb-2026-11-24-btts', 'ucl-ars-bvb-2026-11-24', 'Arsenal FC vs. BV Borussia 09 Dortmund: Both Teams to Score', 'Arsenal FC vs. BV Borussia 09 Dortmund', 'Yes', 0, smt='both_teams_to_score')
+o['half'] = d('ucl-ars-bvb-2026-11-24-halftime-result', 'ucl-ars-bvb-2026-11-24-halftime-result', 'Arsenal FC vs. BV Borussia 09 Dortmund: Halftime Result', 'Arsenal FC vs. BV Borussia 09 Dortmund - Halftime Result', 'Arsenal FC', 0)
+o['first'] = d('ucl-ars-bvb-2026-11-24-first-to-score', 'ucl-ars-bvb-2026-11-24-more-markets', 'Arsenal FC vs. BV Borussia 09 Dortmund: First to Score', 'Arsenal FC vs. BV Borussia 09 Dortmund - More Markets', 'Arsenal FC', 0)
+o['yesNoKind'] = d('nba-mem-cha-2026-11-23', 'nba-mem-cha-2026-11-23', 'Grizzlies vs. Hornets: Will there be overtime?', 'Grizzlies vs. Hornets', 'Yes', 0)
+print(json.dumps(o))`;
+    const rr = spawnSync('python3', ['-I', '-c', py], { cwd: ROOT, encoding: 'utf8' }), o = rr.status === 0 ? JSON.parse(rr.stdout) : {};
+    const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    check('strict match: both teams and the date find the feed game, either way round (home / away from the feed)', eq(o.exact, ['nba-CHA-MEM-2026-11-24', false]) && eq(o.swapped, ['nba-CHA-MEM-2026-11-24', true]), JSON.stringify([o.exact, o.swapped]) + (rr.stderr || '').slice(-300));
+    check('strict match: Gamma\'s start within 6 hours of the feed\'s, not 7; another day or another sport is no match', eq(o.gamma, ['nba-CHA-MEM-2026-11-24', false]) && o.late === null && o.wrongDay === null && o.wrongSport === null);
+    check('strict match: a lookalike team doesn\'t match (Real Betis vs. PSV is not Real Madrid vs. PSV; Liverpool vs. Napoli is not Manchester City vs. Napoli: one side alone is not enough)', o.betis === null && eq(o.madrid, ['soccer-RMA-PSV-2026-11-24', false]) && o.oneSide === null);
+    check('strict match: a bare college nickname counts only when the abbreviation runs through the full name (WMICH: Western Michigan)', o.nickOnly === null && eq(o.nickBacked, ['ncaaf-WMU-M-OH-2026-11-25', false]));
+    check('strict match: a tie is no match (two equal games, or the same teams both ways round)', o.tie === null && o.bothWays === null);
+    check('describe: a spread signed for the side held (the underdog +5.5: no engine key; the favourite -5.5: A5.5 on the NBA ladder)',
+      !!o.spreadDog && o.spreadDog.market === 'spread' && o.spreadDog.side === 'home' && o.spreadDog.line === 5.5 && o.spreadDog.key === null && o.spreadFav.side === 'away' && o.spreadFav.line === -5.5 && o.spreadFav.key === 'A5.5', JSON.stringify([o.spreadDog, o.spreadFav]));
+    check('describe: "No" on a draw is either team to win (DC12); a soccer under on the ladder (U3.5); a player prop with its player and stat (no engine key)',
+      !!o.noDraw && o.noDraw.market === 'other' && o.noDraw.key === 'DC12' && o.under.market === 'total' && o.under.side === 'under' && o.under.line === 3.5 && o.under.key === 'U3.5' &&
+      o.prop.market === 'prop' && o.prop.side === 'over' && o.prop.line === 24.5 && o.prop.player === 'Ja Morant' && o.prop.stat === 'pts' && o.prop.gid === 'nba-CHA-MEM-2026-11-24' && o.prop.key === null, JSON.stringify([o.noDraw, o.under, o.prop]));
+    check('describe: a lookalike market (Real Betis vs. PSV) gets no game id and no key', !!o.lookalike && o.lookalike.gid === null && o.lookalike.key === null && o.lookalike.market === 'ml', JSON.stringify(o.lookalike));
+    check('describe: both teams to score ("-btts" market slug) is Yes = BTTS, No = BTTSN, never a moneyline (also as a combo leg)',
+      !!o.bttsYes && o.bttsYes.market === 'other' && o.bttsYes.key === 'BTTS' && o.bttsYes.side === null && o.bttsYes.gid === 'soccer-ARS-BVB-2026-11-24' &&
+      !!o.bttsNo && o.bttsNo.market === 'other' && o.bttsNo.key === 'BTTSN' && !!o.bttsCombo && o.bttsCombo.key === 'BTTS' && o.bttsCombo.market === 'other', JSON.stringify([o.bttsYes, o.bttsNo, o.bttsCombo]));
+    check('describe: a halftime result, a first to score and a Yes / No market of another kind are not moneylines (no side, no key)',
+      [o.half, o.first, o.yesNoKind].every(x => !!x && x.market === 'other' && x.side === null && x.key === null), JSON.stringify([o.half, o.first, o.yesNoKind]));
+  }
 
   // ---------- tracked picks ----------
   const T = F.tracked, tp = T.picks;
@@ -229,12 +337,53 @@ try {
   check('tracked: a pick settled from the bettor\'s own resolved position (lost)', find('2026-11-21', 'Heat vs. Pacers') && find('2026-11-21', 'Heat vs. Pacers').res === false);
   check('tracked: a pick settled from Polymarket\'s resolutions (won)', find('2026-11-21', 'Will FC Alverca') && find('2026-11-21', 'Will FC Alverca').res === true);
   check('tracked: a pick older than 30 days dropped, an open one still open', !tp.some(p => p.day < '2026-10-24') && find('2026-11-22', 'Bulls vs. Cavaliers').res === null);
-  check('tracked: today\'s open picks added once each', tp.filter(p => p.day === DAY).length === opens.length && new Set(tp.map(p => p.wallet + p.cond + p.oi)).size === tp.length);
-  const by = {}; for (const p of tp) { const x = by[p.wallet] || (by[p.wallet] = { n: 0, won: 0, lost: 0 }); x.n++; x.won += p.res === true; x.lost += p.res === false; }
-  check('tracked: per-bettor counts match the picks', JSON.stringify(Object.keys(by).sort().map(k => by[k])) === JSON.stringify(Object.keys(T.byBettor).sort().map(k => T.byBettor[k])));
+  const tw = find('2026-11-22', 'Will FC Twente');
+  check('tracked: a pick that resolved 50-50 is void and returns its payout share (0.50)', !!tw && tw.res === 'void' && tw.pay === .5);
+  check('tracked: every pick says whether it is a single or a combo', tp.every(p => ['single', 'combo'].includes(p.kind)));
+  const tc = tp.filter(p => p.kind === 'combo'), cw = find('2026-11-20', '2-leg Polymarket parlay'), cl = find('2026-11-22', '2-leg Polymarket parlay'), cv = find('2026-11-21', '2-leg Polymarket parlay');
+  check('tracked combos settle from each leg: won only when every leg won', !!cw && cw.res === true && cw.legs.every(l => l.res === true));
+  check('tracked combos: one lost leg loses the combo', !!cl && cl.res === false && cl.legs.some(l => l.res === false) && cl.legs.some(l => l.res === true));
+  check('tracked combos: a void leg comes off (the rest won, so the combo won)', !!cv && cv.res === true && cv.legs.map(l => l.res).join() === 'void,true');
+  const todaySingles = tp.filter(p => p.day === DAY && p.kind === 'single'), todayCombos = tp.filter(p => p.day === DAY && p.kind === 'combo');
+  check('tracked: today\'s open picks and backed combos added once each, with what they are (market, side, line, game id, key)',
+    todaySingles.length === opens.length && todayCombos.length === F.bettors.reduce((a, b) => a + b.combos.length, 0) && new Set(tp.map(p => p.wallet + p.cond + p.oi)).size === tp.length &&
+    todaySingles.every(p => FIELDS.every(f => f in p) && opens.some(o => o.cond === p.cond && o.oi === p.oi && o.gid === p.gid && o.key === p.key && o.line === p.line)) &&
+    todayCombos.every(p => p.res === null && p.outcome === 'All legs' && p.legs.length >= 2 && p.legs.every(l => FIELDS.every(f => f in l))));
+  // per bettor, recomputed: singles counted, and a share of each settled pick (single or combo) staked at its price and returned
+  // when it won (1), lost (0), a void single (its payout share) or a combo with every leg void (its price back)
+  const rnd4 = x => Math.round(x * 1e4) / 1e4, by = {};
+  for (const p of tp) {
+    const x = by[p.wallet] || (by[p.wallet] = { n: 0, won: 0, lost: 0, void: 0, staked: 0, returned: 0, combos: { n: 0, won: 0, lost: 0, void: 0, staked: 0, returned: 0 } });
+    const y = p.kind === 'combo' ? x.combos : x;
+    y.n++; y.won += p.res === true; y.lost += p.res === false; y.void += p.res === 'void';
+    if (p.res !== null) { const back = p.res === true ? 1 : p.res === false ? 0 : p.kind === 'combo' ? p.price : p.pay;
+      for (const z of p.kind === 'combo' ? [x, x.combos] : [x]) { z.staked += p.price; z.returned += back; } }
+  }
+  for (const x of Object.values(by)) for (const z of [x, x.combos]) { z.staked = rnd4(z.staked); z.returned = rnd4(z.returned); }
+  check('tracked: per-bettor counts, money staked and returned, and parlays on their own, recomputed from the picks', JSON.stringify(Object.keys(by).sort().map(k => by[k])) === JSON.stringify(Object.keys(T.byBettor).sort().map(k => T.byBettor[k])),
+    JSON.stringify(T.byBettor[W('06')]));
+  check('tracked: the void pick counts as neither won nor lost; fixture-sharp-b returned 2.5 on 1.17 staked', T.byBettor[W('06')].void === 1 && T.byBettor[W('06')].staked === 1.17 && T.byBettor[W('06')].returned === 2.5 && T.byBettor[W('06')].combos.won === 1);
   const OUT2 = path.join(TMP, 'f2b.json'), r2 = tool('--offline', '--fixtures', 'tests/fixtures/f2', '--day', DAY, '--out', OUT2, '--prev', OUT);
   const F2 = J(OUT2);
-  check('a second run on its own output adds no pick twice', r2.status === 0 && F2.tracked.picks.length === tp.length && F2.tracked.since === T.since);
+  check('a second run on its own output adds no pick twice', r2.status === 0 && F2.tracked.picks.length === tp.length && F2.tracked.since === T.since && JSON.stringify(F2.tracked.byBettor) === JSON.stringify(T.byBettor));
+  // a settled pick is kept slim (only what its record and result read), so 30 days of tracking don't crowd out the lines: 160
+  // more settled singles in the previous file's full format (about 7 a day) leave the lines as they were
+  const SETTLED = ['day', 'kind', 'wallet', 'name', 'title', 'outcome', 'price', 'res', 'pay', 'end', 'cond', 'oi'];
+  check('tracked: a settled pick keeps only day, kind, wallet, name, title, outcome, price, result, payout, end and its market id (a combo\'s legs: title, outcome, result)',
+    tp.filter(p => p.res !== null).length >= 5 && tp.filter(p => p.res !== null).every(p => Object.keys(p).every(k => SETTLED.includes(k) || k === 'legs') && (!p.legs || p.legs.every(L => Object.keys(L).every(k => ['title', 'outcome', 'res'].includes(k))))) &&
+    tp.filter(p => p.res === null && p.day === DAY).every(p => p.kind === 'combo' || FIELDS.every(f => f in p)), JSON.stringify(tp.find(p => p.res !== null)).slice(0, 300));
+  {
+    const base = J(path.join(FXD, 'prev-fantasy2.json')), full = J(OUT).bettors.flatMap(b => b.open.map(x => ({ b, x })))[0];
+    const extra = Array.from({ length: 160 }, (_, i) => ({ day: `2026-11-${String(1 + (i % 22)).padStart(2, '0')}`, kind: 'single', wallet: full.b.wallet, name: full.b.name, title: `${full.x.title} #${i}`,
+      outcome: full.x.outcome, price: 0.55, stake: '$1k-10k', ...Object.fromEntries(FIELDS.map(f => [f, full.x[f] === undefined ? null : full.x[f]])), end: `2026-11-${String(2 + (i % 21)).padStart(2, '0')}`,
+      url: full.x.url, cond: '0x' + String(i).padStart(64, 'e'), oi: 0, res: i % 3 ? true : false }));
+    const PV = path.join(TMP, 'prev-long.json'), OUT3 = path.join(TMP, 'f2-long.json');
+    fs.writeFileSync(PV, JSON.stringify({ ...base, tracked: { ...base.tracked, picks: [...base.tracked.picks, ...extra] } }));
+    const r3 = tool('--offline', '--fixtures', 'tests/fixtures/f2', '--day', DAY, '--out', OUT3, '--prev', PV), F3 = r3.status === 0 ? J(OUT3) : null;
+    check('a long tracked history (160 more settled picks) doesn\'t thin Fantasy 2.0\'s lines further, and the file stays under 300 KB',
+      !!F3 && F3.tracked.picks.length === tp.length + 160 && F3.lines.length === F.lines.length && F3.notes[0] === F.notes[0] && fs.statSync(OUT3).size < 300000,
+      F3 ? `${F3.lines.length} vs ${F.lines.length} lines, ${fs.statSync(OUT3).size} bytes; ${F3.notes[0]}` : (r3.stderr || '').slice(-300));
+  }
 
   // ---------- honest words, no secrets ----------
   const words = [...F.notes, ...L.flatMap(o => o.why), ...F.parlays.map(Pz => Pz.why), ...F.bettors.map(b => b.why)].join(' | ');

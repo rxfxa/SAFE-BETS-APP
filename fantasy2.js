@@ -337,8 +337,8 @@
       ${U.tiles([['Settled bets', num(r.n) ? String(r.n) : '—'], ['Won', won == null ? '—' : `${won}%`], ['Return', num(r.roi) ? `${r.roi >= 0 ? '+' : ''}${Math.round(r.roi * 100)}%` : '—', num(r.roi) && r.roi > 0], ['Profit', money(r.pnl)]])}
       <div class="f2-sub">${lg.length ? lg.map(([k, v]) => `${esc(LEAGUE[k] || k.toUpperCase())} ${esc(v)}`).join(' · ') : ''}${ranks.length ? `${lg.length ? ' · ' : ''}Polymarket sports board: ${esc(ranks.join(', '))}` : ''}</div>
       ${B.why || (num(r.n) && r.n < 50) ? `<p class="why">${esc(B.why || '')}${num(r.n) && r.n < 50 && !/small sample/i.test(String(B.why || '')) ? `${B.why ? ' ' : ''}(under 50 settled bets: a small sample)` : ''}</p>` : ''}
-      <div class="ui-lbl">Open picks, next 3 days</div>
-      ${openRows.length ? `<ul class="f2-ops">${openRows.join('')}</ul>` : '<p class="ui-muted">No open picks in our leagues in the next 3 days.</p>'}
+      <div class="ui-lbl">Open picks, today and tomorrow</div>
+      ${openRows.length ? `<ul class="f2-ops">${openRows.join('')}</ul>` : '<p class="ui-muted">No open picks in our leagues today or tomorrow.</p>'}
       ${combos.length ? `<div class="ui-lbl">Open Polymarket parlays</div><ul class="f2-ops">${combos.join('')}</ul>` : ''}
     </article>`;
   }
@@ -357,8 +357,8 @@
         <div class="ui-row">${u ? ext(u, 'On Polymarket', `${c.title}: ${c.outcome} on Polymarket`) : ''}${g ? `<button type="button" class="ui-link" data-open="${esc(g.id)}">Open game</button>` : ''}</div></li>`; }).join('')}</ul>` : '<p class="ui-muted">No side is held by two or more of them right now.</p>'}
       <h2 class="f2-h2">Our tracking${T.since ? ` since ${esc(dayName(T.since))}` : ''}</h2>
       <p class="ui-muted">Their open picks are added once when we see them and settled from Polymarket's results: our own record of following them, kept 30 days. A few weeks is a small sample.</p>
-      ${by.length ? U.tiles(by.map(x => [x.name, `${x.r.won || 0}-${x.r.lost || 0}${num(x.r.n) && x.r.n - (x.r.won || 0) - (x.r.lost || 0) > 0 ? ` (${x.r.n - (x.r.won || 0) - (x.r.lost || 0)} open)` : ''}`])) : ''}
-      ${picks.length ? `<ul class="f2-trk">${picks.map(p => `<li><span class="f2-tr ${p.res === true ? 'good' : p.res === false ? 'bad' : ''}">${p.res === true ? '✓ won' : p.res === false ? '✗ lost' : 'open'}</span><span>${esc(shortDate(p.day))} · ${esc(p.name)}: <b>${esc(p.outcome)}</b> (${esc(p.title)}) at ${cents(p.price)}</span></li>`).join('')}</ul>` : '<p class="ui-muted">Nothing tracked yet.</p>'}
+      ${by.length ? U.tiles(by.map(x => { const v = num(x.r.void) ? x.r.void : 0, o = num(x.r.n) ? x.r.n - (x.r.won || 0) - (x.r.lost || 0) - v : 0; return [x.name, `${x.r.won || 0}-${x.r.lost || 0}${v > 0 ? ` (${v} void)` : ''}${o > 0 ? ` (${o} open)` : ''}`]; })) : ''}
+      ${picks.length ? `<ul class="f2-trk">${picks.map(p => `<li><span class="f2-tr ${p.res === true ? 'good' : p.res === false ? 'bad' : ''}">${p.res === true ? '✓ won' : p.res === false ? '✗ lost' : p.res === 'void' ? 'void' : 'open'}</span><span>${esc(shortDate(p.day))} · ${esc(p.name)}: <b>${esc(p.outcome)}</b> (${esc(p.title)}) at ${cents(p.price)}</span></li>`).join('')}</ul>` : '<p class="ui-muted">Nothing tracked yet.</p>'}
       ${exTxt.length ? `<h2 class="f2-h2">Left out</h2><p class="ui-muted" data-f2-excluded>From the leaderboard: ${esc(exTxt.join(', '))}.</p>` : ''}
       ${arr(F2.notes).length ? `<h2 class="f2-h2">Notes</h2>${arr(F2.notes).map(n => `<p class="note">${esc(n)}</p>`).join('')}` : ''}`;
   }

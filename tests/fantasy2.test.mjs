@@ -260,6 +260,9 @@ check('Copy: the sides 2+ hold, with who holds them', /sides 2\+ of them hold/.t
 const dn = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const tp = F.tracked.picks.slice().sort((x, y) => String(y.day).localeCompare(String(x.day))).slice(0, 15);
 check('our own tracking: won / lost / open since we started following', t.txt.includes(`Our tracking since ${dn(F.tracked.since)}`) && (!tp.some(p => p.res === true) || /✓ won/.test(t.txt)) && (!tp.some(p => p.res === false) || /✗ lost/.test(t.txt)) && (!tp.some(p => p.res == null) || /\nopen/.test(t.txt)) && tp.every(p => t.txt.includes(p.title)));
+const tb = F.tracked.byBettor, bv = Object.entries(tb).find(([, r]) => r.void > 0);
+check('open picks are today\'s and tomorrow\'s; the tracking tiles count a void pick apart (neither won nor lost)', /Open picks, today and tomorrow/i.test(t.txt) && !/next 3 days/i.test(t.txt) &&
+  !!bv && t.txt.includes(`${bv[1].won}-${bv[1].lost} (${bv[1].void} void) (${bv[1].n - bv[1].won - bv[1].lost - bv[1].void} open)`), (t.txt.match(/.{0,80}void.{0,80}/) || [''])[0] + (/Open picks, today and tomorrow/i.test(t.txt) ? '' : ' [no heading]'));
 const EXL = { marketMakers: 'market makers or high-volume traders', fewBets: 'fewer than 30 settled bets', losing: 'losing money overall or under +3% on money staked in our leagues', otherSports: 'mostly other markets', unread: "couldn't be read" };
 check('why leaderboard names were left out', Object.entries(F.excluded).filter(([, v]) => v > 0).every(([k, v]) => t.txt.includes(`${v} ${EXL[k] || k}`)), JSON.stringify(F.excluded));
 check('the honest notes: only public Polymarket records, never a claimed pick, past profit is not safety', /never claim a pick they didn't make/.test(t.txt) && /Past profit doesn't make the next pick safe/.test(t.txt) && F.notes.every(n => t.txt.includes(n)));

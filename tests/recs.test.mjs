@@ -1,6 +1,8 @@
 // Track record and replacements: every parlay the app made is graded the next morning (recs.json); a missed My Parlay Picks
 // card gets a replacement of the same kind; legs can be swapped inside the parlay builder. Football / NHL / soccer player legs
-// are graded from season.json's box-score logs (tools/season_grade.mjs, on a slice of the real file). Run: node tests/recs.test.mjs
+// are graded from season.json's box-score logs (tools/season_grade.mjs, on a slice of the real file). The snapshot's merges
+// (tools/recs_merge.mjs) and its next-day step (the Parlay Checker's cards saved as tab 'nextday', run on a copy of recs.json
+// with the feed pinned and a stand-in window.__checker). Run: node tests/recs.test.mjs
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +11,9 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 import { gradeFromSeason, parlayResult, settle } from '../tools/season_grade.mjs';
+import { mergeTab, mergeSnapshot, nextDayParlays, ndTitle, OWN_TABS } from '../tools/recs_merge.mjs';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
@@ -80,6 +85,73 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${
   check('a parlay: a void or pushed leg comes off the slip; all off is void; a miss loses; an ungraded leg keeps it pending',
     pr(true, 'push') === 'won' && pr(true, 'void', true) === 'won' && pr('void', 'push') === 'void' && pr(true, false, undefined) === 'lost' && pr(true, undefined) === 'pending' && pr() === 'pending',
     JSON.stringify([pr(true, 'push'), pr('void', 'push'), pr(true, false, undefined), pr(true, undefined)]));
+}
+// ---- recs.mjs snapshot merges (tools/recs_merge.mjs, no browser): Fantasy 2.0's and the Parlay Checker's next-day parlays
+// are saved on their own, so the main snapshot keeps them; the next-day merge replaces only its own pending parlays
+{
+  const P = (id, tab, result = 'pending', title = id) => ({ id, tab, title, p: .3, result, legs: [] });
+  const R = () => ({ updated: null, days: [{ day: '2026-12-09', made: 'x', parlays: [P('mp-a', 'picks'), P('mp-b', 'picks', 'won'), P('f2-bench3', 'fantasy2'), P('nd-sgp5', 'nextday'), P('nd-dog3', 'nextday', 'lost')] }] });
+  const ids = r => r.days.find(d => d.day === '2026-12-09').parlays.map(x => x.id + (x.result === 'pending' ? '' : ':' + x.result)).join();
+  const a = mergeSnapshot(R(), '2026-12-09', [P('mp-c', 'picks'), P('mp-b', 'picks')]);
+  check('main snapshot: the day\'s pending parlays are replaced, graded ones kept, Fantasy 2.0\'s and the next-day parlays left alone',
+    ids(a) === 'mp-b:won,f2-bench3,nd-sgp5,nd-dog3:lost,mp-c' && OWN_TABS.join() === 'fantasy2,nextday', ids(a));
+  const b = mergeTab(R(), '2026-12-09', [P('nd-sgp5', 'nextday', 'pending', 'new'), P('nd-dog3', 'nextday'), P('nd-mixed10', 'nextday')], 'nextday');
+  check('next-day merge: its pending parlays replaced, a graded one kept and not added again, other tabs untouched',
+    ids(b) === 'mp-a,mp-b:won,f2-bench3,nd-dog3:lost,nd-sgp5,nd-mixed10' && b.days[0].parlays.find(x => x.id === 'nd-sgp5').title === 'new', ids(b));
+  const many = { days: Array.from({ length: 30 }, (_, i) => ({ day: `2026-11-${String(i + 1).padStart(2, '0')}`, made: 'x', parlays: [] })) };
+  const c = mergeTab(many, '2026-12-01', [P('nd-sgp5', 'nextday')], 'nextday', 'when');
+  check('next-day merge: a day not saved yet is added (made stamped), days sorted, 30 kept', c.days.length === 30 && c.days[29].day === '2026-12-01' && c.days[29].made === 'when' && c.days[0].day === '2026-11-02');
+  const L1 = { gid: 'nba-CHA-MEM-2026-11-24', key: 'H', label: 'CHA win', p: .45, sport: 'nba' }, L2 = { gid: 'soccer-ARS-BVB-2026-11-24', key: 'D', label: 'Draw', p: .26, sport: 'soccer' };
+  const n = nextDayParlays({ day: '2026-11-24', skipped: false, cards: [{ id: 'nd-dog3', title: 'Underdogs', p: .12, legs: [L1, L2] }, { id: 'nd-one', title: 'One leg', p: .45, legs: [L1] },
+    { id: 'mp-x', title: 'Not ours', p: .1, legs: [L1, L2] }, { id: 'nd-nogame', title: 'No game', p: .1, legs: [L1, { ...L2, gid: null }] }, { id: 'nd-noprice', title: 'No p', legs: [L1, L2] }] });
+  check('next-day parlays: nd-* cards with 2+ legs, each with a game, key and chance, saved as tab "nextday", pending',
+    n.day === '2026-11-24' && n.keep.map(x => x.id).join() === 'nd-dog3,nd-noprice' && n.keep.every(x => x.tab === 'nextday' && x.result === 'pending' && x.legs.length === 2) &&
+    n.keep[0].p === .12 && Math.abs(n.keep[1].p - .45 * .26) < 1e-12, JSON.stringify(n.keep && n.keep.map(x => [x.id, x.p])));
+  check('next-day parlays are titled "Next day · <title>" (My Parlay Picks\' titles are saved under the same day), once; no title gives the id',
+    n.keep[0].title === 'Next day · Underdogs' && n.keep[1].title === 'Next day · No p' && ndTitle('Next day test') === 'Next day test' && ndTitle('next day · x') === 'next day · x' &&
+    nextDayParlays({ day: '2026-11-24', skipped: false, cards: [{ id: 'nd-z', p: .1, legs: [L1, L2] }] }).keep[0].title === 'Next day · nd-z', JSON.stringify(n.keep.map(x => x.title)));
+  const sk = [nextDayParlays({ day: null, skipped: true, cards: [] }), nextDayParlays({ err: 'the checker tab did not load' }), nextDayParlays(null), nextDayParlays({ day: '2026-11-24', skipped: false, cards: [] }), nextDayParlays({ day: 'soon', skipped: false, cards: [{ id: 'nd-dog3', legs: [L1, L2], p: .1 }] })];
+  check('next-day parlays: nothing saved when the checker skipped them, could not load, has no cards or no day', sk.every(x => x.skip && !x.keep) && sk[1].skip === 'the checker tab did not load', JSON.stringify(sk.map(x => x.skip)));
+}
+// ---- recs.mjs snapshot end to end on a copy of recs.json (RECS_FILE), the feed pinned to the 2026-11-23 fixture and a stand-in
+// window.__checker (RECS_INIT): the next-day cards are saved under the checker's day with each leg's facts from the feed
+{
+  const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'recs-nd-')), RF = path.join(TMP, 'recs.json'), FEEDF = F('data-2026-11-23.json'), FEED = JSON.parse(FEEDF).games;
+  const stub = cfg => { const f = path.join(TMP, `stub-${cfg.skipped ? 'skip' : 'cards'}.js`);
+    fs.writeFileSync(f, `(() => {
+  const FEED = ${JSON.stringify(FEEDF)}, CFG = ${JSON.stringify(cfg)}, of = window.fetch.bind(window);
+  window.fetch = (u, o) => /(^|\\/)data\\.json(\\?|$)/.test(String((u && u.url) || u)) ? Promise.resolve(new Response(FEED, { status: 200, headers: { 'content-type': 'application/json' } })) : of(u, o);
+  const STUB = { day: CFG.day, skipped: CFG.skipped, load: () => new Promise(r => setTimeout(r, 50)),
+    cards() {
+      const D = window.__fm2.DATA, g = D.games.find(x => x.id === 'nba-CHA-MEM-2026-11-24');
+      if (!(D.players || []).some(p => p.id === 'rt-test-player~' + g.id)) (D.players = D.players || []).push({ id: 'rt-test-player~' + g.id, gid: g.id, name: 'Test Player', stat: 'pts', team: 'CHA', avg: 12 });
+      return [{ id: 'nd-test', title: 'Next day test', p: .2, legs: [{ gid: g.id, key: 'H', label: 'CHA win', p: .45, sport: 'nba' }, { gid: 'soccer-ARS-BVB-2026-11-24', key: 'D', label: 'Draw', p: .26, sport: 'soccer' },
+        { gid: g.id, key: 'P:rt-test-player~' + g.id + ':10', label: 'Test Player 10+ points', p: .6, sport: 'nba' }] }, { id: 'nd-one', title: 'One leg', p: .45, legs: [{ gid: g.id, key: 'H', label: 'CHA win', p: .45, sport: 'nba' }] }];
+    } };
+  Object.defineProperty(window, '__checker', { get: () => STUB, set: () => {}, configurable: false });
+})();`); return f; };
+  const run = init => spawnSync('node', ['tools/recs.mjs', 'snapshot'], { cwd: ROOT, encoding: 'utf8', timeout: 240000, env: { ...process.env, RECS_FILE: RF, F2_FILE: path.join(TMP, 'none.json'), RECS_INIT: init } });
+  const P = (id, tab, result = 'pending', title = id) => ({ id, tab, title, p: .3, result, legs: [] });
+  fs.writeFileSync(RF, JSON.stringify({ updated: null, days: [{ day: '2026-12-31', made: 'x', parlays: [P('nd-test', 'nextday', 'pending', 'old'), P('nd-won', 'nextday', 'won'), P('mp-x', 'picks')] }] }));
+  const r1 = run(stub({ day: '2026-12-31', skipped: false })), R1 = JSON.parse(fs.readFileSync(RF, 'utf8'));
+  const d31 = (R1.days.find(d => d.day === '2026-12-31') || { parlays: [] }).parlays, nd = d31.find(x => x.id === 'nd-test');
+  check('snapshot runs with the next-day step (stand-in checker, pinned feed)', r1.status === 0 && /snapshot nextday 2026-12-31: 1 parlays \(nd-test\)/.test(r1.stdout), (r1.stdout + r1.stderr).slice(-400));
+  check('snapshot: the checker\'s nd-* cards saved as tab "nextday" under its day, replacing its pending ones; graded ones and other tabs kept; a 1-leg card left out',
+    !!nd && nd.tab === 'nextday' && nd.result === 'pending' && nd.title === 'Next day test' && nd.p === .2 && d31.map(x => x.id).sort().join() === 'mp-x,nd-test,nd-won' && d31.find(x => x.id === 'nd-won').result === 'won', JSON.stringify(d31.map(x => [x.id, x.title])));
+  const factsOk = !!nd && nd.legs.length === 3 && nd.legs.every(L => { const g = FEED.find(x => x.id === L.gid);
+    return g && L.sport === g.sport && L.comp === g.comp && L.home === g.home.abbr && L.away === g.away.abbr && L.start === g.start && L.key && L.label && L.p > 0; });
+  check('snapshot: each next-day leg carries gid, key, label, p and the feed\'s sport, comp, home, away and start (like the other tabs)', factsOk, JSON.stringify(nd && nd.legs[0]));
+  const pl = nd && nd.legs.find(L => /^P:/.test(L.key));
+  check('snapshot: a P: leg carries its player (name, team, stat, line) for grading', !!pl && JSON.stringify(pl.player) === JSON.stringify({ name: 'Test Player', team: 'CHA', stat: 'pts', thr: 10, under: false }), JSON.stringify(pl));
+  // the main snapshot's own day keeps a pending next-day parlay saved there; a skipped checker saves nothing and changes nothing
+  const mainDay = (/snapshot (\d{4}-\d{2}-\d{2}): /.exec(r1.stdout) || [])[1];
+  const md = R1.days.find(d => d.day === mainDay); if (md) md.parlays.push(P('nd-keep', 'nextday'), P('f2-keep', 'fantasy2')); else R1.days.push({ day: mainDay, made: 'x', parlays: [P('nd-keep', 'nextday'), P('f2-keep', 'fantasy2')] });
+  fs.writeFileSync(RF, JSON.stringify(R1));
+  const r2 = run(stub({ day: null, skipped: true })), R2 = JSON.parse(fs.readFileSync(RF, 'utf8')), md2 = (R2.days.find(d => d.day === mainDay) || { parlays: [] }).parlays;
+  check('snapshot: a skipped checker saves nothing (said in the log) and the saved next-day parlays stay as they were', r2.status === 0 && /nextday: the checker skipped its next-day parlays, nothing saved/.test(r2.stdout) &&
+    JSON.stringify(R2.days.find(d => d.day === '2026-12-31')) === JSON.stringify(R1.days.find(d => d.day === '2026-12-31')), (r2.stdout + r2.stderr).slice(-300));
+  check('snapshot: the main snapshot\'s day keeps the pending next-day and Fantasy 2.0 parlays saved there', !!mainDay && md2.some(x => x.id === 'nd-keep' && x.result === 'pending') && md2.some(x => x.id === 'f2-keep'), `${mainDay} ${md2.map(x => x.id).join()}`);
+  fs.rmSync(TMP, { recursive: true, force: true });
 }
 const browser = await chromium.launch();
 const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();

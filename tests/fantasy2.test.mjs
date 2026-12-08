@@ -6,14 +6,16 @@
 // the Off the books table and its filters, the bettors (escaping, safe links, stakes as buckets), great plays and the profile
 // sheet, the failed-load / no-games / thin-day / old-file states, 390 and 1280 px with no horizontal scroll, no page errors,
 // and the tiers: Free sees the blurred preview, Mid opens it (the 500,000-run button is High, saving needs Fantasy).
+// The fixture is the tool's own offline output (tools/fantasy2.py on tests/fixtures/f2; tests/fantasy2-tool.test.mjs keeps it
+// byte for byte); a hostile copy of it (usernames, market titles and links as an attacker would write them) runs on its own page.
 // Run: node tests/fantasy2.test.mjs
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { open, check, done, FX, ROOT } from './lib/harness.mjs';
 
-// the fixture: hand-made until tools/fantasy2.py writes tests/fixtures/fantasy2-2026-11-23.json (switch it here)
-const FIXTURE = 'fantasy2-handmade.json';
+// the fixture: tools/fantasy2.py --offline --fixtures tests/fixtures/f2 --day 2026-11-23 (also pinned in tests/engine.test.mjs)
+const FIXTURE = 'fantasy2-2026-11-23.json';
 const F = JSON.parse(FX(FIXTURE));
 const PIN = { 'fantasy2.json': FIXTURE };
 const byId = new Map(F.lines.map(L => [L.id, L]));
@@ -83,28 +85,42 @@ const out = byId.get(before[1]);
 check('⇄ opens 3+ substitutes, focus stays on the button', t.rows.length >= 3 && t.exp === 'true' && t.focus === `${P0}|1`, `${t.rows.length} rows`);
 check('every substitute keeps the parlay rules', t.rows.every(id => { const n = before.slice(); n[1] = id; return rules(n, P0); }), t.rows.join(','));
 check('substitutes are of about the same chance (within 15 points)', t.rows.every(id => Math.abs(byId.get(id).p - out.p) <= 0.15), t.rows.map(id => byId.get(id).p).join(','));
-// prefer a substitute that puts every leg on a feed game the engine prices (Open in builder appears)
-const pick = await page.evaluate(([id, rows, b]) => rows.find(r => { const n = b.slice(); n[1] = r; return __f2.builderLegs(n); }) || rows[0], [P0, t.rows, before]);
+// prefer a substitute the engine prices (a player of the feed's own prop list), so the card can reach Open in builder
+const onEngine = id => page.evaluate(x => !!__f2.builderLegs([x]), id);
+const pickOf = rows => page.evaluate(r => r.find(x => __f2.builderLegs([x])) || r[0], rows);
+const pick = await pickOf(t.rows);
 await page.click(`[data-f2-pick="${P0}|1|${pick}"]`);
-t = await page.evaluate(id => ({ cur: __f2.cur(id), odds: document.querySelector(`[data-f2-card="${id}"] .f2-odds b`).textContent, undo: !!document.querySelector(`[data-f2-undo="${id}"]`), build: !!document.querySelector(`[data-f2-build="${id}"]`), canBuild: !!__f2.builderLegs(__f2.cur(id)), why: document.querySelector(`[data-f2-card="${id}"] > .why`).textContent }), P0);
+const cardState = id => page.evaluate(id => ({ cur: __f2.cur(id), odds: document.querySelector(`[data-f2-card="${id}"] .f2-odds b`).textContent, undo: !!document.querySelector(`[data-f2-undo="${id}"]`), build: !!document.querySelector(`[data-f2-build="${id}"]`), canBuild: !!__f2.builderLegs(__f2.cur(id)), why: document.querySelector(`[data-f2-card="${id}"] > .why`).textContent }), id);
+t = await cardState(P0);
 const after = before.slice(); after[1] = pick;
 check('picking a substitute replaces that leg and reprices the card', JSON.stringify(t.cur) === JSON.stringify(after) && t.odds === pct(after.reduce((a, id) => a * byId.get(id).p, 1)) && /Swapped by you/.test(t.why), `${t.odds} ${t.cur.join(',')}`);
 check('Open in builder shows exactly when every leg is on a feed game the engine prices', t.build === t.canBuild, JSON.stringify(t));
+// swap each other leg the engine doesn't price for one it does: then every leg is on a feed game the engine prices
+let nSwaps = 1;
+for (let i = 0; i < after.length; i++) {
+  if (i === 1 || await onEngine(after[i])) continue;
+  await page.click(`[data-f2-swap="${P0}|${i}"]`);
+  const rows = await page.evaluate(() => [...document.querySelectorAll('.f2-subrow')].map(b => b.dataset.f2Pick.split('|').slice(2).join('|')));
+  const r = rows.length ? await pickOf(rows) : null;
+  if (!r || !(await onEngine(r))) break;
+  await page.click(`[data-f2-pick="${P0}|${i}|${r}"]`); after[i] = r; nSwaps++;
+}
+t = await cardState(P0);
+check('with every leg on a feed game the engine prices, the card offers Open in builder (and still keeps the rules)', JSON.stringify(t.cur) === JSON.stringify(after) && t.build && t.canBuild && rules(after, P0), `${nSwaps} swaps; ${JSON.stringify(t).slice(0, 200)}`);
 if (t.build) {
   await page.click(`[data-f2-build="${P0}"]`);
   const s = await page.evaluate(() => SB.slip.map(L => L.key));
   check('Open in builder puts the legs in the slip as player legs', s.length === after.length && s.every(k => /^P:.+:\d+$/.test(k)), s.join(','));
   await page.evaluate(() => { SB.closeSheet(); SB.setSlip([]); });
-} else if (FIXTURE === 'fantasy2-handmade.json') check('Open in builder: a swapped card whose legs the engine prices', false, 'no substitute had engine players');
-else console.log('note: no substitute on this fixture puts every leg on an engine-priced feed game; Open in builder not clicked');
+}
 const noBuild = await page.evaluate(() => __f2.data.parlays.filter(P => !document.querySelector(`[data-f2-build="${P.id}"]`)).every(P => !__f2.builderLegs(__f2.cur(P.id))));
 check('no builder button on a card with a leg off the feed or unknown to the engine', noBuild);
 // kept for the day: a reload brings the swap back
 await page.reload(); await page.waitForFunction(() => window.SB && SB.firstRender, null, { timeout: 30000 });
 await page.evaluate(() => SB.goTab('fantasy2', {})); await page.waitForSelector('.f2-root[data-f2-state="ok"]', { timeout: 15000 });
 check('a swap is kept for the day (after a reload)', JSON.stringify(await page.evaluate(id => __f2.cur(id), P0)) === JSON.stringify(after));
-await page.click(`[data-f2-undo="${P0}"]`);
-check('↺ Undo puts the original leg back', JSON.stringify(await page.evaluate(id => __f2.cur(id), P0)) === JSON.stringify(before) && !(await page.$(`[data-f2-undo="${P0}"]`)));
+for (let k = 0; k < nSwaps; k++) await page.click(`[data-f2-undo="${P0}"]`);
+check('↺ Undo puts the original legs back, one swap at a time', JSON.stringify(await page.evaluate(id => __f2.cur(id), P0)) === JSON.stringify(before) && !(await page.$(`[data-f2-undo="${P0}"]`)));
 const nm = F.parlays.find(P => P.id === 'f2-nextman');
 if (nm) {
   const subs = await page.evaluate(() => __f2.subsFor('f2-nextman', 0).map(x => x.L.id));
@@ -192,19 +208,19 @@ check('one card per followed bettor', t.cards.length === F.bettors.length, Strin
 const safePm = u => { try { const x = new URL(u); return x.protocol === 'https:' && x.hostname === 'polymarket.com'; } catch (e) { return false; } };
 const cents = x => Math.round(x * 100) + '¢';
 const untrusted = [...F.bettors.map(b => b.name), ...F.bettors.flatMap(b => b.open.map(o => o.title))].filter(x => /[<>"'&]/.test(x));
-check('usernames and market titles are shown as text exactly as in the file (escaped), nothing runs', t.cards.every((c, i) => c.name === F.bettors[i].name) && t.cards.every(c => !c.bold) && !t.pwn && untrusted.every(x => t.txt.includes(x)) && (FIXTURE !== 'fantasy2-handmade.json' || untrusted.length >= 2), t.cards.map(c => c.name).join(' | '));
+check('usernames and market titles are shown as text exactly as in the file (escaped), nothing runs', t.cards.every((c, i) => c.name === F.bettors[i].name) && t.cards.every(c => !c.bold) && !t.pwn && untrusted.every(x => t.txt.includes(x)), t.cards.map(c => c.name).join(' | '));
 check('every link is https polymarket.com, opens a new tab with rel noopener noreferrer and says so', t.links.length > 0 && t.links.every(a => { try { const u = new URL(a.href); return u.protocol === 'https:' && u.hostname === 'polymarket.com' && a.target === '_blank' && /noopener/.test(a.rel) && /noreferrer/.test(a.rel) && /new tab/.test(a.aria || ''); } catch (e) { return false; } }), JSON.stringify(t.links.slice(0, 3)));
 check('a profile link per bettor', t.links.filter(a => a.txt.startsWith('Polymarket profile')).length === F.bettors.filter(b => /^https:\/\/polymarket\.com\/profile\//.test(b.profile)).length);
 const unsafe = F.bettors.flatMap(b => b.open.slice(0, 8)).filter(o => !safePm(o.url));
-check('javascript: and other-host links in the file are not links (the pick still shows)', !t.links.some(a => /^javascript|evil/.test(a.href)) && unsafe.every(o => t.txt.includes(o.title)) && (FIXTURE !== 'fantasy2-handmade.json' || unsafe.length >= 2), `${unsafe.length} unsafe`);
+check('javascript: and other-host links in the file are not links (the pick still shows)', !t.links.some(a => /^javascript|evil/.test(a.href)) && unsafe.every(o => t.txt.includes(o.title)), `${unsafe.length} unsafe`);
 const withX = F.bettors.map((b, i) => [b, i]).filter(([b]) => b.x);
-check('the X handle is text, as listed on the profile, not a link', withX.every(([b, i]) => t.cards[i].txt.includes('@' + b.x.replace(/^@/, '')) && /as listed on their Polymarket profile/.test(t.cards[i].txt)) && !t.xLink && (FIXTURE !== 'fantasy2-handmade.json' || withX.length > 0));
+check('the X handle is text, as listed on the profile, not a link', withX.every(([b, i]) => t.cards[i].txt.includes('@' + b.x.replace(/^@/, '')) && /as listed on their Polymarket profile/.test(t.cards[i].txt)) && !t.xLink);
 check('record, leagues and board ranks shown', F.bettors.every((b, i) => { const r = b.record, c = t.cards[i].txt, top = Object.entries(r.leagues).sort((x, y) => y[1] - x[1])[0];
   return c.includes(String(r.n)) && c.includes(Math.round(r.won / r.n * 100) + '%') && c.includes((r.roi >= 0 ? '+' : '') + Math.round(r.roi * 100) + '%') && (!top || new RegExp(`${top[1]}`).test(c))
     && (!(b.board.month && b.board.month.rank) || c.includes('Month #' + b.board.month.rank)) && (!(b.board.all && b.board.all.rank) || c.includes('All time #' + b.board.all.rank)); }), t.cards[0].txt.slice(0, 200));
 const stakes = F.bettors.flatMap(b => [...b.open.slice(0, 8), ...b.combos].map(o => o.stake));
 check('stakes are buckets, never exact amounts', stakes.every(s => t.txt.includes(s)) && !/\$\d{1,3},\d{3}/.test(t.txt));
-check('open picks with their prices, Polymarket parlays (combos) listed', F.bettors.every((b, i) => b.open.slice(0, 8).every(o => t.cards[i].txt.includes(`bought at ${cents(o.avg)}, now ${cents(o.now)}`)) && b.combos.every(c => t.cards[i].txt.includes(`${c.legs.length}-leg parlay`))) && (FIXTURE !== 'fantasy2-handmade.json' || F.bettors.some(b => b.combos.length)));
+check('open picks with their prices, Polymarket parlays (combos) listed', F.bettors.every((b, i) => b.open.slice(0, 8).every(o => t.cards[i].txt.includes(`bought at ${cents(o.avg)}, now ${cents(o.now)}`)) && b.combos.every(c => t.cards[i].txt.includes(`${c.legs.length}-leg parlay`))) && F.bettors.some(b => b.combos.length));
 check('a bettor under 50 settled bets is labelled a small sample', F.bettors.every((b, i) => b.record.n >= 50 || /small sample/.test(t.cards[i].txt)));
 check('Copy: the sides 2+ hold, with who holds them', /sides 2\+ of them hold/.test(t.txt) && F.copy.every(c => t.txt.includes(`held by ${c.holders.join(', ')}`)));
 const dn = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -214,6 +230,7 @@ const EXL = { marketMakers: 'market makers', fewBets: 'fewer than 30 settled bet
 check('why leaderboard names were left out', Object.entries(F.excluded).filter(([, v]) => v > 0).every(([k, v]) => t.txt.includes(`${v} ${EXL[k] || k}`)), JSON.stringify(F.excluded));
 check('the honest notes: only public Polymarket records, never a claimed pick, past profit is not safety', /never claim a pick they didn't make/.test(t.txt) && /Past profit doesn't make the next pick safe/.test(t.txt) && F.notes.every(n => t.txt.includes(n)));
 const og = await page.$('.f2-bet [data-open]');
+check('an open pick on a feed game has Open game', !!og || !F.bettors.some(b => b.open.slice(0, 8).some(o => o.gid)));
 if (og) { await og.click(); await page.waitForSelector('#sheet.on', { timeout: 5000 }); check('Open game opens the feed game', await page.evaluate(() => document.getElementById('sheet').classList.contains('on'))); await page.evaluate(() => SB.closeSheet()); }
 t = await noHScroll(page);
 check('390px Sharp bettors: no horizontal scroll', t.sw <= t.cw, JSON.stringify(t));
@@ -287,6 +304,36 @@ const variant = (d, v = 'bench') => open({ width: 390, tab: 'fantasy2', init: { 
   const s = await page.evaluate(() => document.querySelector('.f2-root').innerText);
   check('fewer than 3 sneaky lines: said', /Only 2 sneaky lines today/.test(s), (s.match(/Only[^\n]*/) || [''])[0]);
   check('a parlay the day couldn\'t fill is named as not built', /Not built today: Sneaky bench 5, Next man up/.test(s));
+  await browser.close();
+}
+
+{
+  // hostile strings: usernames, market titles, X handles and links are whatever Polymarket's users typed, so a copy of the
+  // file with an attacker's values must show them as text, link nothing outside https polymarket.com and run nothing
+  const H = JSON.parse(JSON.stringify(F)), b0 = H.bettors[0], old = b0.name, HN = `<b>Sharp</b> "Quotes" & 'Co'`, HT = 'Bucks vs. Raptors <img src=x onerror="window.__pwn=1">';
+  b0.name = HN; b0.x = 'sharp_co';
+  b0.open = [...b0.open.slice(0, 2), { ...b0.open[0], title: HT, outcome: 'Bucks', url: 'javascript:alert(1)', gid: null },
+    { ...b0.open[0], title: 'Seahawks vs. Rams', outcome: 'Seahawks', league: 'nfl', url: 'https://evil.example.com/polymarket.com/event/x', gid: null }];
+  b0.combos = b0.combos.map(c => ({ ...c, legs: c.legs.map((l, i) => (i ? l : { ...l, title: '<i>Combo</i> leg' })), url: 'http://polymarket.com/event/plain-http' }));
+  H.bettors[1].profile = 'javascript:alert(2)'; H.bettors[1].x = '<script>x</script>';
+  H.copy = H.copy.map(c => ({ ...c, holders: c.holders.map(h => (h === old ? HN : h)) }));
+  H.tracked.picks = H.tracked.picks.map(p => (p.wallet === b0.wallet ? { ...p, name: HN } : p));
+  H.notes = [...H.notes, 'A note with <img src=x onerror="window.__pwn=3"> in it.'];
+  const nm0 = H.lines.find(L => L.id === H.parlays.find(P => P.id === 'f2-nextman').legs[0]); nm0.boost = { ...nm0.boost, n: 4, hits: [4, 4] };
+  const { page, browser } = await variant(H, 'sharps');
+  watch(page);
+  await page.waitForSelector('.f2-root[data-f2-state="ok"] .f2-bet', { timeout: 15000 });
+  const s = await page.evaluate(() => ({ names: [...document.querySelectorAll('.f2-bet .f2-bn')].map(e => e.textContent), tags: document.querySelectorAll('.f2-root b b, .f2-root img, .f2-root script, .f2-root i').length,
+    pwn: window.__pwn || null, txt: document.querySelector('.f2-root').innerText, cards: [...document.querySelectorAll('.f2-bet')].map(c => c.innerText),
+    links: [...document.querySelectorAll('.f2-root a')].map(a => ({ href: a.getAttribute('href'), target: a.target, rel: a.rel, txt: a.textContent.trim() })) }));
+  check('hostile: a username with markup and quotes shows exactly as typed, as text', s.names[0] === HN && s.tags === 0 && s.txt.includes(`held by ${HN}`) && s.txt.includes(`${HN}: `), s.names[0]);
+  check('hostile: a market title, a combo leg and a note with markup show as text and nothing runs', s.txt.includes(HT) && s.txt.includes('<i>Combo</i> leg') && s.txt.includes('<img src=x onerror="window.__pwn=3">') && !s.pwn);
+  check('hostile: javascript:, plain-http and other-site links are not links (the picks still show)', s.links.length > 0 && s.links.every(a => safePm(a.href) && a.target === '_blank' && /noopener/.test(a.rel) && /noreferrer/.test(a.rel)) && s.txt.includes('Seahawks vs. Rams') && !s.links.some(a => /javascript|evil|http:/.test(a.href)), JSON.stringify(s.links.filter(a => !safePm(a.href))));
+  check('hostile: a profile link that is not polymarket.com is left out', s.links.filter(a => a.txt.startsWith('Polymarket profile')).length === H.bettors.length - 1);
+  check('hostile: the X handle shows as text as listed; a handle that is not a handle is left out', s.cards[0].includes('X: @sharp_co (as listed on their Polymarket profile)') && !/X: /.test(s.cards[1]) && !s.links.some(a => /x\.com|twitter/.test(a.href)));
+  await view(page, 'bench');
+  const nmu = await page.evaluate(() => (document.querySelector('[data-f2-card="f2-nextman"] .f2-nmu') || {}).textContent || '');
+  check('a next-man-up boost on fewer than 5 games is labelled a small sample on the card', /In the 4 games/.test(nmu) && /a small sample/.test(nmu), nmu.slice(0, 160));
   await browser.close();
 }
 

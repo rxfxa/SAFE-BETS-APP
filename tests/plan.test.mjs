@@ -1,6 +1,7 @@
 // Weekly Plan tests (plan.js). Run: node tests/plan.test.mjs
 // Uses the Polymarket fixture of 2026-11-18 (full NBA prop ladders) and the feed of that morning (tests/fixtures/data-2026-11-18.json)
-// with the page clock fixed to that afternoon, so the slate is the same on every run.
+// with the page clock fixed to that afternoon, so the slate is the same on every run. Every other data file the page reads
+// (injury report, season averages, pairs, ...) is pinned too (PINS), so the result can't move with the live files.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,18 +27,28 @@ const FXID = (() => { const d = JSON.parse(FX); let n = 9000000; const two = (a,
   for (const g of d.games) { if (g.ml.draw) { for (const k of ['home', 'away', 'draw']) if (g.ml[k]) Object.assign(g.ml[k], { id: n++, o: 0 }); } else two(g.ml.away, g.ml.home);
     for (const x of g.spreads || []) two(x.home, x.away); for (const x of g.totals || []) two(x.over, x.under); for (const x of g.props || []) two(x.over, x.under); }
   return JSON.stringify(d); })();
+const FIX = f => fs.readFileSync(path.join(ROOT, 'tests/fixtures', f), 'utf8');
+const PINS = { 'nbaroles.json': FIX('nbaroles-2026-11-18.json'), 'injuries.json': FIX('injuries-2026-11-18.json'), 'props.json': FIX('props-2026-11-18.json'),
+  'scorers.json': FIX('scorers-2026-11-18.json'), 'firstbasket.json': FIX('firstbasket-2026-11-18.json'), 'firsttd.json': FIX('firsttd-2026-11-19.json'),
+  'playerform.json': '{"players":[],"teams":{}}', 'nbalast4.json': '{"players":[],"teams":{}}',  // no recent-form research that morning
+  'pairs.json': FIX('pairs-2026-11-23.json'), 'nflplayers.json': FIX('nflplayers-2026-11-23.json'), 'nflrec.json': FIX('nflrec-2026-11-23.json'),
+  'recs.json': FIX('recs-2026-11-22.json'), 'pattern.json': FIX('pattern-2026-11-23.json'), 'bodyclock.json': FIX('bodyclock-2026-11-25.json'),
+  'trends.json': FIX('trends-2026-11-24.json'), 'season.json': FIX('season-2026-11-23.json'), 'news.json': FIX('news-2026-11-24.json'), 'ufc.json': FIX('ufc-2026-11-19.json'),
+  'mypicks.json': '{}', 'playerstats.json': 'null', 'plans.json': '{"v":1,"publicKey":null,"enforceLocal":false,"revoked":[]}' };  // no daily picks; plans off
+const UNPINNED = new Set();
 let fails = 0;
-const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${info ? ' :: ' + info : ''}`); if (!ok) fails++; };
+const check =(name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${info ? ' :: ' + info : ''}`); if (!ok) fails++; };
 const browser = await chromium.launch();
-async function openPage({ fixture = true, w = 390, h = 844, ids = false } = {}) {
+async function openPage({ fixture = true, w = 390, h = 844, ids = false, injuries = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h } }); const page = await ctx.newPage(); const errors = [];
   page.on('pageerror', e => errors.push('pageerror: ' + e.message)); page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   await page.clock.setFixedTime(new Date('2026-11-18T21:50:00Z'));
-  await page.route('**/data.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: DATA }));
-  // the season averages, recent form and box scores of that morning (the live files move every day)
-  await page.route('**/nbaroles.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: fs.readFileSync(path.join(ROOT, 'tests/fixtures/nbaroles-2026-11-18.json'), 'utf8') }));
-  await page.route(/\/(playerform|nbalast4)\.json/, r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"players":[],"teams":{}}' }));
-  await page.route('**/polymarket.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: fixture ? (ids ? FXID : FX) : JSON.stringify({ updated: '2026-11-18T21:00:00Z', games: [] }) }));
+  // every data file is pinned (the live files move every day): the slate's own feed, Polymarket, season averages and injury
+  // report; side files with no copy from that day use the nearest saved one; an unlisted file is refused and reported
+  const body = f => f === 'injuries.json' && injuries ? injuries : f === 'polymarket.json' ? (fixture ? (ids ? FXID : FX) : JSON.stringify({ updated: '2026-11-18T21:00:00Z', games: [] })) : f === 'data.json' ? DATA : PINS[f];
+  await page.route(/\/([a-z0-9_-]+)\.json(\?.*)?$/i, r => { const f = new URL(r.request().url()).pathname.split('/').pop();
+    if (f === 'polymarket.json' || f === 'data.json' || f in PINS) return r.fulfill({ status: 200, contentType: 'application/json', body: body(f) });
+    UNPINNED.add(f); return r.fulfill({ status: 404, body: 'not pinned' }); });
   await page.addInitScript(() => localStorage.setItem('fm2.tab', JSON.stringify('plan')));
   await page.goto(BASE);
   await page.waitForFunction(() => window.SB && SB.firstRender && window.__plan && window.__polymarket && window.__polymarket.LOAD === 'done' && window.__lottos && window.__lottos.LOAD === 'done', null, { timeout: 30000 });
@@ -89,7 +100,7 @@ try {
   const before = await page.evaluate(() => window.__plan.state.built.safe.legs.map(window.__plan.legId));
   await page.click('.pl-card[data-tier="safe"] .pl-x'); await page.waitForTimeout(300);
   const afterDrop = await page.evaluate(() => window.__plan.state.built.safe.legs.map(window.__plan.legId));
-  check('✖ drops that leg and the slip still has its legs', !afterDrop.includes(before[0]) && afterDrop.length === before.length, `${before.length} → ${afterDrop.length}`);
+  check('✖ drops that leg, keeps the others and the slip still has its legs', !afterDrop.includes(before[0]) && afterDrop.length === before.length && before.slice(1).every(x => afterDrop.includes(x)), `${before.length} → ${afterDrop.length}`);
   await page.click('[data-pl-act="reroll|safe"]'); await page.waitForTimeout(300);
   const afterRe = await page.evaluate(() => window.__plan.state.built.safe.legs.map(window.__plan.legId));
   check('🔁 New mix builds a different slip', afterRe.filter(x => afterDrop.includes(x)).length === 0 || afterRe.length < afterDrop.length, `${afterRe.length} legs`);
@@ -148,9 +159,17 @@ try {
     check('bet script page: no console errors', B.errors.length === 0, B.errors.slice(0, 3).join(' | '));
     await B.ctx.close();
   }
+  { // the same slate with no injury report: more players in the pool, SAFE still lands in its band (it read 57.7% before the
+    // builder searched across games)
+    const N = await openPage({ injuries: JSON.stringify({ updated: '2026-11-18T00:00:00Z', injuries: [] }) });
+    const q = await N.page.evaluate(() => window.__plan.state.built.safe.quick);
+    check('SAFE lands in 60-89% with no injury report too', q >= 0.6 && q <= 0.89, String(q));
+    await N.ctx.close();
+  }
   const e = await openPage({ fixture: false });
   check('no Polymarket legs: honest message; budget, report and Polymarket card still there', await e.page.evaluate(() => /No Polymarket legs/.test(document.querySelector('#main').textContent) && !!document.getElementById('plBudget') && !!document.querySelector('.pl-report') && !!document.querySelector('.pl-pm')));
   await e.ctx.close();
+  check('hermetic: every data file the page read is pinned to a fixture', UNPINNED.size === 0, [...UNPINNED].join(', '));
 } catch (e) { check('suite ran to completion', false, e.stack || e.message); }
 await browser.close(); server.close();
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASS');

@@ -1,0 +1,199 @@
+# Fantasy 2.0 (spec)
+
+Owner, 2026-12-08: "daily updates on odds that aren't on the books ... study great plays and great individual profiles
+that are public ... copy other's parlays or have a sneaky parlay that will have bench warmers doing consistent numbers on
+bench ... make this a fantasy 2.0 parlay tab ... hard data behind the choices, not the odds from sportsbooks ... find sports
+bettors that have been consistent and if they are publicly posting ... attach their names and where you found their
+parlay / moneyline parlay / player props".
+
+Agreed scope (the reply on 2026-12-08): four sections, refreshed by the 3:47 AM run, Betting + Fantasy tier (Mid).
+Picks are chosen from box scores and public records, never from sportsbook prices. Every number is real or labelled as
+an estimate; small samples are labelled; never "guaranteed", "lock" or "due".
+
+## Files
+
+| File | Role |
+|---|---|
+| tools/fantasy2.py | writes fantasy2.json (daily, 3:47 AM run, after injuries and before `recs.mjs snapshot`) |
+| fantasy2.json | the tab's data, loaded only when the tab opens (`SB.json('fantasy2.json')`), target < 300 KB |
+| fantasy2.js | the tab (module on the `window.SB` v2 API, `SB.ui` components) |
+| tools/recs.mjs | `snapshot` also saves fantasy2.json's parlays (tab `fantasy2`); `grade` also grades combo stats (pra, pr) |
+| pastslips.js | KIND gains `fantasy2: 'Fantasy 2.0'` |
+| index.html | script tag, TAB_ORDER (right after `fantasy`), TAB_GROUP `fantasy2: 'bets'`, BOTH_KEYS (shows in both modes), TAB_ICON |
+| tiers.js | NEED `fantasy2: 2` (Mid, listed explicitly) |
+| tests/fantasy2.test.mjs | the tab on the harness (clock 2026-11-23T12:00Z) with tests/fixtures/fantasy2-2026-11-23.json |
+| tests/fantasy2-tool.test.mjs | the tool, offline, on saved inputs (tests/fixtures/f2/...) |
+
+## Data sources (all public, no keys)
+
+- **ESPN NBA box scores**: the shared cache `.work/box/nba/<eventId>.json` written by tools/leg_pairs.py:
+  `{id, sport:'nba', date, teams:{ESPNABBR:{id, pts, win, home}}, players:[{team, name, pos, min, pts, reb, ast}]}`.
+  ESPN lists each team's 5 starters first, so **a player-game is a start when he is among his team's first 5 rows**
+  (checked against nbalast4.json's ESPN `starter` flags: 19 of 19 games matched). Rows with 0 or no minutes are DNPs (26 in
+  the cache): they are not games played, but a DNP of a starter counts as "that starter did not play".
+  fantasy2.py fetches box scores the cache lacks (finished games up to yesterday, from
+  `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=YYYYMMDD` and `.../summary?event=<id>`)
+  and writes them in exactly this format (starters first, same keys), so leg_pairs.py keeps working. Use curl (Node / Python
+  through the proxy: Python urllib works with HTTPS_PROXY; check how leg_pairs.py fetches and do the same).
+- **ESPN scoreboard** for the target day's games (Los Angeles day; a 7 PM ET game is dated the next day in UTC).
+- **injuries.json** (the daily injury report; statuses out | doubtful | questionable | day-to-day | probable; team abbrs in
+  the feed's convention).
+- **data.json** (the game feed, frozen since 2026-12-03): only to attach a feed game id (`gid`) when the game is in it.
+- **Polymarket Data API v2** (public, `https://data-api.polymarket.com/v2/...`; v1 is retired and answers 410). OpenAPI saved
+  at the path given in the task. Endpoints used: `leaderboard` (params `time_period`, `category`, `sort_by`, `limit`,
+  `cursor`: read the OpenAPI for the exact values), `user-stats?user=`, `positions?user=&status=CLOSED|OPEN&...`
+  (each position: title, slug, event_slug, outcome, avg_price, current_price, total_cost_usdc, realized_pnl, status
+  OPEN | REDEEMABLE | REDEEMABLE_LOST | MERGEABLE | CLOSED, end_date, name), `positions/combos?user=` (Polymarket parlays),
+  `resolutions`. Polite: < 400 requests a run, backoff on 429, 20 s timeouts. **Never use or store any API key**
+  (a Polymarket key was once pasted in chat: never use it).
+
+Team abbreviations in fantasy2.json use the feed's convention (ESPN → ours: NY→NYK, GS→GSW, SA→SAS, NO→NOP, UTAH→UTA,
+WSH→WAS), the same map tools/recs.mjs uses to grade.
+
+## fantasy2.json
+
+```jsonc
+{
+  "updated": "2026-12-08T11:50:00Z",
+  "day": "2026-12-08",                 // the Los Angeles day the picks are for
+  "asOf": "2026-12-07",                // last box-score date used (never a game on or after `day`)
+  "source": "ESPN box scores (site.api.espn.com), injuries.json, Polymarket Data API v2 (public)",
+  "games": [ { "espn": "401...", "gid": "feed id or null", "start": "ISO", "home": "ATL", "away": "BOS",
+               "homeName": "Atlanta Hawks", "awayName": "Boston Celtics" } ],
+  "players": {                          // one profile per player mentioned anywhere below, keyed "TEAM|name-key"
+    "ATL|aaron-wiggins": { "name": "Aaron Wiggins", "team": "ATL", "pos": "G", "gp": 22, "starts": 3,
+      "avg":  { "min": 25.5, "pts": 14.0, "reb": 3.5, "ast": 2.3 },     // every game played
+      "bench":{ "gp": 19, "min": 24.1, "pts": 13.2, "reb": 3.4, "ast": 2.2 }, // bench games only
+      "log": [ ["2026-12-05", "PHI", 1, 0, 31, 18, 7, 3] ]  // last 15: date, opp, home(1/0), start(1/0), min, pts, reb, ast (newest last)
+    }
+  },
+  "lines": [                           // "off the books": every candidate line, best first
+    { "id": "aaron-wiggins|pts|10", "player": "ATL|aaron-wiggins", "name": "Aaron Wiggins", "team": "ATL", "opp": "BOS",
+      "game": "401...", "gid": null, "stat": "pts",            // pts | reb | ast | pra (pts+reb+ast) | pr (pts+reb)
+      "line": 10,                                              // "10+" (whole numbers; the leg wins on line or more)
+      "hits": { "l10": [9, 10], "l15": [13, 15], "bench": [17, 19] },  // [hits, games]
+      "p": 0.81, "fair": -426,                                 // the box-score estimate and its fair American odds
+      "min": { "avg": 24.1, "sd": 3.2, "lo": 19, "hi": 31 },    // bench games, last 15
+      "boost": null,                                           // or { "out": ["Trae Young"], "n": 4, "avg": 17.5, "hits": [4, 4] }
+      "kind": "bench",                                         // bench | role
+      "why": ["10+ points in 9 of his last 10 bench games", "24 minutes a game off the bench (19-31)"] }
+  ],
+  "parlays": [                          // built from `lines`
+    { "id": "f2-bench3", "title": "Sneaky bench 3", "legs": ["aaron-wiggins|pts|10", "..."], "p": 0.52, "fair": -108,
+      "why": "..." },
+    { "id": "f2-bench5", ... }, { "id": "f2-nextman", "title": "Next man up", ... }   // nextman: legs with a boost only
+  ],
+  "plays": [                            // great plays: the best box-score lines of the last 3 days
+    { "player": "ATL|aaron-wiggins", "date": "2026-12-05", "opp": "PHI", "start": 0, "min": 31, "pts": 18, "reb": 7,
+      "ast": 3, "tags": ["season high", "off the bench"] } ],
+  "bettors": [                          // Polymarket sports bettors we follow (filtered, see below)
+    { "wallet": "0x...", "name": "public username or a short wallet", "profile": "https://polymarket.com/profile/0x...",
+      "x": "handle or null (only as listed on their public profile)",
+      "board": { "month": { "rank": 7, "pnl": 120000, "volume": 900000 }, "all": { ... } },
+      "record": { "n": 212, "won": 131, "lost": 81, "cost": 400000, "pnl": 52000, "roi": 0.13,
+                  "leagues": { "nba": 90, "nfl": 60, "soccer": 40, "nhl": 22 } },   // settled sports positions in our leagues
+      "open": [ { "title": "Celtics vs. Hawks", "outcome": "Celtics", "avg": 0.55, "now": 0.58, "stake": "$10k-50k",
+                  "league": "nba", "end": "2026-12-08", "url": "https://polymarket.com/event/<event_slug>", "gid": null } ],
+      "combos": [ { "legs": [ { "title": "...", "outcome": "..." } ], "avg": 0.21, "stake": "$1k-10k", "url": "..." } ],
+      "why": "212 settled sports bets in our leagues, 62% won, +13% on money staked" } ],
+  "excluded": { "marketMakers": 18, "fewBets": 9, "losing": 6, "otherSports": 4 },   // why leaderboard names were left out
+  "copy": [                             // consensus: the same side held by 2+ followed bettors
+    { "title": "...", "outcome": "...", "league": "nba", "holders": ["name1", "name2"], "avg": 0.55, "now": 0.58,
+      "url": "...", "gid": null, "key": null } ],
+  "tracked": {                          // our own record of followed bettors' picks since we started following
+    "since": "2026-12-08", "picks": [ { "day": "2026-12-08", "wallet": "0x...", "name": "...", "title": "...",
+      "outcome": "...", "price": 0.55, "res": null } ],                    // res: true | false | null (open)
+    "byBettor": { "0x...": { "n": 0, "won": 0, "lost": 0 } } },
+  "notes": [ "..." ]                    // honest limits shown on the tab
+}
+```
+
+## Rules
+
+**Bench candidates** (teams playing on `day`):
+- 8+ bench games this season, bench in 70%+ of his games and in each of his last 3 games played;
+- played in his team's last game (else likely hurt or out of the rotation; said in `notes` how many were dropped);
+- not out / doubtful in injuries.json; questionable / day-to-day stay in `lines` (marked) but never in a parlay.
+- `kind: 'role'` lines: players who start but average under 26 minutes, for the off-the-books table only.
+
+**Lines**: whole-number ladders `pts 4-25, reb 2-12, ast 1-10, pra 6-35, pr 5-30`; for each player and stat keep the lines
+whose estimate is 0.55-0.95 (the table) and mark the best "sneaky" line: the highest line with l10 hits 8+ of 10 and p 0.70+.
+Minimum meaningful lines: pts 4+, reb 2+, ast 2+, pra 8+, pr 6+.
+
+**Estimate p** (documented in the tool's docstring, never presented as certain):
+- a normal fit of his bench games (mean, sd from the last 15 bench games, sd floored by `.28*mean+2.5` for pts, `sqrt(mean)*1.25+.5`
+  for reb / ast, `.25*mean+3` for combos), with continuity (line - .5);
+- shrink toward the empirical last-15 hit rate: `p = (hits15 + 8*p_normal) / (n15 + 8)`;
+- minutes trend: when his last-5 bench minutes are 15%+ under his bench average, scale the mean by the ratio before the
+  normal fit (said in `why`);
+- **next man up** boost: when a teammate who started 50%+ of the team's games is out / doubtful today, look up the games
+  this season that teammate missed (no row or a DNP in the team's box score) and the candidate played: with 3+ such games,
+  blend his mean toward those games' mean with weight n/(n+5), and record `boost` (`out`, `n`, `avg`, `hits`). Label n < 5 as
+  a small sample in `why`.
+- `fair` = fair American odds of p (no vig), e.g. p .81 → -426.
+
+**Parlays** (`f2-bench3` 3 legs, `f2-bench5` 5 legs, `f2-nextman` 2-4 boosted legs when there are 2+):
+- sneaky lines only, active players only, one line per player, never two players of one team on the same stat, at most 2 legs
+  a game, different games first;
+- prefer points legs between similar chances (owner: points over assists / rebounds; a selection bonus of .06, never added to p);
+- p = product of the legs' p (teammates' lines barely move together: measured link +0.06 on this season's box scores, so they
+  are treated as independent; `why` says so). If today's games can't fill a parlay, leave it out and say so in `notes`.
+
+**Great plays**: the 10 best lines of the last 3 days of box scores by pts + reb + ast (plus the 5 best off the bench),
+tags: "season high" (his season-high points), "off the bench", "double-double", "triple-double".
+
+**Followed bettors** (Polymarket):
+- candidates: the sports leaderboard top 50 by profit for the month and for all time (merged);
+- a candidate's record = his settled positions (CLOSED / REDEEMABLE / REDEEMABLE_LOST) on markets in our leagues (NBA, NFL,
+  college football, NHL, soccer leagues the app covers, UFC), from slugs / titles; won = realized profit > 0 (or resolved at 1);
+  `roi` = profit / money staked;
+- left out (counted in `excluded`): market makers (more than 5,000 trades, or volume more than 40x their profit, or rebates
+  over a third of their profit), fewer than 30 settled bets in our leagues, roi under 3%, or mostly other markets;
+- keep up to 12, best roi first among those with 50+ settled bets, then the rest;
+- `name`: their public username; a default wallet-style username ("0x...-<digits>") shows as a short wallet "0x2c33…0563";
+  `profile` is always their public Polymarket profile link; `x` only when their profile lists one;
+- `open`: their open positions on markets in our leagues ending within 3 days (largest first, 8 max), stake as a bucket
+  (under $1k, $1k-10k, $10k-50k, $50k+), never the exact amount; `gid` when the game is in data.json;
+- `combos`: their open combo positions (Polymarket parlays) in our leagues, if any.
+- **We copy only what they hold publicly on Polymarket; we never claim a pick they didn't make, never use paid or private
+  picks, and never place bets.** Notes on the tab say past profit doesn't make the next pick safe.
+- `tracked`: carried over from the previous fantasy2.json (read it before writing); today's open picks are added once
+  (wallet + market + outcome); open ones are settled from their position status or `resolutions` (won / lost); 30 days kept.
+
+**X / Reddit / Action Network / Pikkit / Covers** are blocked in this environment, and self-posted records can't be verified:
+`notes` says the bettor list comes only from Polymarket's public records.
+
+## The tab (fantasy2.js)
+
+Key `fantasy2`, label "Fantasy 2.0", in "Safe Bets picks" and in fantasy mode (BOTH_KEYS). A segmented control:
+1. **Bench parlay**: the parlays as cards: each leg shows the player, team vs opponent and tip time, the line, our chance and
+   fair odds, the evidence (`why`, hit counts) and a "Next man up" note when boosted; the card shows the parlay chance and fair
+   odds. Buttons: ⇄ swap a leg (3+ substitutes of about the same chance from `lines`, the parlay rules hold, undo),
+   🎲 500,000 runs (each run replays, per leg, a random game from the player's own last 15 bench games, uniform; show the hit
+   rate of the whole parlay and of each leg, seeded with `SB.rng`/`SB.hashStr` so it's repeatable), Save to My Parlays
+   (`data-savep`-style button so tiers' SAVE_SEL gates it; legs saved with `custom: true` and the game's teams / start), and
+   "Open in builder" only when every leg's game is in the feed and the player exists in the engine.
+2. **Off the books**: the `lines` table (player, line, L10, L15, bench season, our chance, fair odds, minutes), filters by team
+   and stat, sneaky lines marked, questionable players marked. The note: the app has no sportsbook prop feed, these are our own
+   prices from box scores; many apps don't offer these lines, and where one does, compare its price with the fair odds.
+3. **Sharp bettors**: one card per followed bettor (name, "Polymarket profile" link opening in a new tab with
+   `rel="noopener noreferrer"`, X handle as text, record, leagues, month / all-time rank, open picks with links, combos);
+   the "Copy" block (consensus sides, with who holds them); our own tracking since we started following; why names were left
+   out (`excluded`); the notes.
+4. **Great plays & profiles**: the plays list; tapping a player opens his profile (a sheet via `SB.openSheet`): season line,
+   bench vs all games, last 15 games table, minutes trend, the lines we priced for him.
+
+States: loading; failed load (said, with a retry; never shown as empty); no games today (say so, still show plays, profiles
+and bettors); fewer than 3 sneaky lines (say so). Works at 390 px with no horizontal page scroll. Free / Fantasy tiers see
+the usual blurred preview (tiers.js handles that by NEED).
+
+## Tests
+
+- tests/fantasy2-tool.test.mjs: runs `python3 tools/fantasy2.py --offline --fixtures tests/fixtures/f2 --day 2026-11-23
+  --out <tmp>` and checks: bench detection (first 5 rows = starts), hit counts recomputed independently from the saved box
+  scores, `asOf` < `day`, no out / doubtful player in a parlay, parlay rules (one per player, ≤ 2 a game, no two teammates on
+  one stat), p in (0,1) and fair odds consistent with p, bettors' exclusions applied, names / profile links present, stakes
+  bucketed, tracked picks carried over and settled, no secrets.
+- tests/fantasy2.test.mjs (harness, 390 and 1280 px): the tab renders each view from the fixture, swap keeps the rules and
+  undo works, the 500,000-run sim is repeatable and close to the product for independent legs, save adds to My Parlays,
+  links are safe, the load failure state, no horizontal scroll, no console errors, tiers: Free sees the preview.

@@ -1,0 +1,475 @@
+{
+ "note": "Player legs graded from ESPN box scores (tools/box_scores.mjs). game: nfl = Packers at Rams 2026-11-26 (tests/fixtures/espn-summary-nfl-401873079.json), nfl-swap = the same game with the feed listing it the other way round, nhl = Jets at Bruins 2026-11-26 (espn-summary-nhl.json), soccer = Liverpool at Everton 2026-11-29 (espn-summary-soccer-401879229.json). want null = left pending.",
+ "cases": [
+  {
+   "why": "receptions: a tight end with 2 catches clears 2+",
+   "game": "nfl",
+   "leg": {
+    "gid": "nfl-LA-GB-2026-11-26",
+    "key": "P:colby-parkinson-rec~nfl-LA-GB-2026-11-26:2",
+    "label": "Colby Parkinson 2+ receptions",
+    "p": 0.7,
+    "sport": "nfl",
+    "comp": "NFL",
+    "home": "LA",
+    "away": "GB",
+    "start": "2026-11-26T01:00:00Z",
+    "player": {
+     "name": "Colby Parkinson",
+     "team": "LA",
+     "stat": "rec",
+     "thr": 2,
+     "under": false
+    }
+   },
+   "want": {
+    "res": true,
+    "actual": "2 rec"
+   }
+  },
+  {
+   "why": "receiving yards",
+   "game": "nfl",
+   "leg": {
+    "gid": "nfl-LA-GB-2026-11-26",
+    "key": "P:christian-watson-recyd~nfl-LA-GB-2026-11-26:30",
+    "label": "Christian Watson 30+ receiving yards",
+    "p": 0.7,
+    "sport": "nfl",
+    "comp": "NFL",
+    "home": "LA",
+    "away": "GB",
+    "start": "2026-11-26T01:00:00Z",
+    "player": {
+     "name": "Christian Watson",
+     "team": "GB",
+     "stat": "recyd",
+     "thr": 30,
+     "under": false
+    }
+   },
+   "want": {
+    "res": true,
+    "actual": "65 recyd"
+   }
+  },
+  {
+   "why": "passing yards: 198 misses 200+",
+   "game": "nfl",
+   "leg": {
+    "gid": "nfl-LA-GB-2026-11-26",
+    "key": "P:jordan-love-pyd~nfl-LA-GB-2026-11-26:200",
+    "label": "Jordan Love 200+ passing yards",
+    "p": 0.7,
+    "sport": "nfl",
+    "comp": "NFL",
+    "home": "LA",
+    "away": "GB",
+    "start": "2026-11-26T01:00:00Z",
+    "player": {
+     "name": "Jordan Love",
+     "team": "GB",
+     "stat": "pyd",
+     "thr": 200,
+     "under": false
+    }
+   },
+   "want": {
+    "res": false,
+    "actual": "198 pyd"
+   }
+  },
+  {
+   "why": "rushing yards",
+   "game": "nfl",
+   "leg": {
+    "gid": "nfl-LA-GB-2026-11-26",
+    "key": "P:blake-corum-ryd~nfl-LA-GB-2026-11-26:30",
+    "label": "Blake Corum 30+ rushing yards",
+    "p": 0.7,
+    "sport": "nfl",
+    "comp": "NFL",
+    "home": "LA",
+    "away": "GB",
+    "start": "2026-11-26T01:00:00Z",
+    "player": {
+     "name": "Blake Corum",
+     "team": "LA",
+     "stat": "ryd",
+     "thr": 30,
+     "under": false
+    }
+   },
+   "want": {
+    "res": true,
+    "actual": "184 ryd"
+   }
+  },
+  {
+   "why": "anytime TD: a receiving TD counts",
+   "game": "nfl",
+   "leg": {
+    "gid": "nfl-LA-GB-2026-11-26",
+    "key": "TD:A:GB:christian-watson",
+    "label": "Christian Watson (GB) anytime TD",
+    "p": 0.7,
+    "sport": "nfl",
+    "comp": "NFL",
+    "home": "LA",
+    "away": "GB",
+    "start": "2026-11-26T01:00:00Z"
+   },
+   "want": {
+    "res": true,
+    "actual": "1 TD"
+   }
+  },
+  {
+   "why": "anytime TD: a rushing TD counts",
+   "game": "nfl",
+   "leg": {
+    "gid": "nfl-LA-GB-2026-11-26",
+    "key": "TD:A:LA:kyren-williams",
+    "label": "Kyren Williams (LA) anytime TD",
+    "p": 0.7,
+    "sport": "nfl",
+    "comp": "NFL",
+    "home": "LA",
+    "away": "GB",
+    "start": "2026-11-26T01:00:00Z"
+   },
+   "want": {
+    "res": true,
+    "actual": "1 TD"
+   }
+  },
+  {
+   "why": "anytime TD: a QB who threw a TD but scored none misses",
+   "game": "nfl",
+   "leg": {
+    "gid": "nfl-LA-GB-2026-11-26",
+    "key": "TD:A:GB:jordan-love",
+    "label": "Jordan Love (GB) anytime TD",
+    "p": 0.7,
+    "sport": "nfl",
+    "comp": "NFL",
+    "home": "LA",
+    "away": "GB",
+    "start": "2026-11-26T01:00:00Z"
+   },
+   "want": {
+    "res": false,
+    "actual": "0 TD"
+   }
+  },
+  {
+   "why": "passing TDs count on a passing-TD leg",
+   "game": "nfl",
+   "leg": {
+    "gid": "nfl-LA-GB-2026-11-26",
+    "key": "P:jordan-love-ptd~nfl-LA-GB-2026-11-26:1",
+    "label": "Jordan Love 1+ passing TDs",
+    "p": 0.7,
+    "sport": "nfl",
+    "comp": "NFL",
+    "home": "LA",
+    "away": "GB",
+    "start": "2026-11-26T01:00:00Z",
+    "player": {
+     "name": "Jordan Love",
+     "team": "GB",
+     "stat": "ptd",
+     "thr": 1,
+     "under": false
+    }
+   },
+   "want": {
+    "res": true,
+    "actual": "1 ptd"
+   }
+  },
+  {
+   "why": "a player with a line but no receiving row has 0 catches (he played)",
+   "game": "nfl",
+   "leg": {
+    "gid": "nfl-LA-GB-2026-11-26",
+    "key": "P:jordan-love-rec~nfl-LA-GB-2026-11-26:1",
+    "label": "Jordan Love 1+ receptions",
+    "p": 0.7,
+    "sport": "nfl",
+    "comp": "NFL",
+    "home": "LA",
+    "away": "GB",
+    "start": "2026-11-26T01:00:00Z",
+    "player": {
+     "name": "Jordan Love",
+     "team": "GB",
+     "stat": "rec",
+     "thr": 1,
+     "under": false
+    }
+   },
+   "want": {
+    "res": false,
+    "actual": "0 rec"
+   }
+  },
+  {
+   "why": "no line in the box score: did not play, void (never a miss)",
+   "game": "nfl",
+   "leg": {
+    "gid": "nfl-LA-GB-2026-11-26",
+    "key": "P:puka-nacua-rec~nfl-LA-GB-2026-11-26:7",
+    "label": "Puka Nacua 7+ receptions",
+    "p": 0.7,
+    "sport": "nfl",
+    "comp": "NFL",
+    "home": "LA",
+    "away": "GB",
+    "start": "2026-11-26T01:00:00Z",
+    "player": {
+     "name": "Puka Nacua",
+     "team": "LA",
+     "stat": "rec",
+     "thr": 7,
+     "under": false
+    }
+   },
+   "want": {
+    "res": "void",
+    "actual": "did not play (no line in the box score)"
+   }
+  },
+  {
+   "why": "suffixes are ignored: Kyren Williams Jr. is Kyren Williams",
+   "game": "nfl",
+   "leg": {
+    "gid": "nfl-LA-GB-2026-11-26",
+    "key": "P:kyren-williams-rec~nfl-LA-GB-2026-11-26:3",
+    "label": "Kyren Williams Jr. 3+ receptions",
+    "p": 0.7,
+    "sport": "nfl",
+    "comp": "NFL",
+    "home": "LA",
+    "away": "GB",
+    "start": "2026-11-26T01:00:00Z",
+    "player": {
+     "name": "Kyren Williams Jr.",
+     "team": "LA",
+     "stat": "rec",
+     "thr": 3,
+     "under": false
+    }
+   },
+   "want": {
+    "res": true,
+    "actual": "4 rec"
+   }
+  },
+  {
+   "why": "another spelling of a player in the game (Matthew Golden) stays pending, not void",
+   "game": "nfl",
+   "leg": {
+    "gid": "nfl-LA-GB-2026-11-26",
+    "key": "P:matt-golden-rec~nfl-LA-GB-2026-11-26:1",
+    "label": "Matt Golden 1+ receptions",
+    "p": 0.7,
+    "sport": "nfl",
+    "comp": "NFL",
+    "home": "LA",
+    "away": "GB",
+    "start": "2026-11-26T01:00:00Z",
+    "player": {
+     "name": "Matt Golden",
+     "team": "GB",
+     "stat": "rec",
+     "thr": 1,
+     "under": false
+    }
+   },
+   "want": null
+  },
+  {
+   "why": "a game ESPN lists the other way round (swap) still finds his team",
+   "game": "nfl-swap",
+   "leg": {
+    "gid": "nfl-LA-GB-2026-11-26",
+    "key": "P:colby-parkinson-rec~nfl-LA-GB-2026-11-26:2",
+    "label": "Colby Parkinson 2+ receptions",
+    "p": 0.7,
+    "sport": "nfl",
+    "comp": "NFL",
+    "home": "GB",
+    "away": "LA",
+    "start": "2026-11-26T01:00:00Z",
+    "player": {
+     "name": "Colby Parkinson",
+     "team": "LA",
+     "stat": "rec",
+     "thr": 2,
+     "under": false
+    }
+   },
+   "want": {
+    "res": true,
+    "actual": "2 rec"
+   }
+  },
+  {
+   "why": "NHL points = goals + assists",
+   "game": "nhl",
+   "leg": {
+    "gid": "nhl-BOS-WPG-2026-11-26",
+    "key": "P:kyle-connor-hpts~nhl-BOS-WPG-2026-11-26:2",
+    "label": "Kyle Connor 2+ points",
+    "p": 0.6,
+    "sport": "nhl",
+    "comp": "NHL",
+    "home": "BOS",
+    "away": "WPG",
+    "start": "2026-11-26T00:00:00Z",
+    "player": {
+     "name": "Kyle Connor",
+     "team": "WPG",
+     "stat": "hpts",
+     "thr": 2,
+     "under": false
+    }
+   },
+   "want": {
+    "res": true,
+    "actual": "3 hpts"
+   }
+  },
+  {
+   "why": "NHL shots on goal (ESPN S column)",
+   "game": "nhl",
+   "leg": {
+    "gid": "nhl-BOS-WPG-2026-11-26",
+    "key": "P:kyle-connor-sog~nhl-BOS-WPG-2026-11-26:3",
+    "label": "Kyle Connor 3+ shots on goal",
+    "p": 0.6,
+    "sport": "nhl",
+    "comp": "NHL",
+    "home": "BOS",
+    "away": "WPG",
+    "start": "2026-11-26T00:00:00Z",
+    "player": {
+     "name": "Kyle Connor",
+     "team": "WPG",
+     "stat": "sog",
+     "thr": 3,
+     "under": false
+    }
+   },
+   "want": {
+    "res": false,
+    "actual": "2 sog"
+   }
+  },
+  {
+   "why": "an under exactly on a whole-number line is a push",
+   "game": "nhl",
+   "leg": {
+    "gid": "nhl-BOS-WPG-2026-11-26",
+    "key": "U:kyle-connor-sog~nhl-BOS-WPG-2026-11-26:2",
+    "label": "Kyle Connor under 2 shots on goal",
+    "p": 0.6,
+    "sport": "nhl",
+    "comp": "NHL",
+    "home": "BOS",
+    "away": "WPG",
+    "start": "2026-11-26T00:00:00Z",
+    "player": {
+     "name": "Kyle Connor",
+     "team": "WPG",
+     "stat": "sog",
+     "thr": 2,
+     "under": true
+    }
+   },
+   "want": {
+    "res": "push",
+    "actual": "2 sog"
+   }
+  },
+  {
+   "why": "an under on a half line is never a push",
+   "game": "nhl",
+   "leg": {
+    "gid": "nhl-BOS-WPG-2026-11-26",
+    "key": "U:kyle-connor-sog~nhl-BOS-WPG-2026-11-26:2.5",
+    "label": "Kyle Connor under 2.5 shots on goal",
+    "p": 0.6,
+    "sport": "nhl",
+    "comp": "NHL",
+    "home": "BOS",
+    "away": "WPG",
+    "start": "2026-11-26T00:00:00Z",
+    "player": {
+     "name": "Kyle Connor",
+     "team": "WPG",
+     "stat": "sog",
+     "thr": 2.5,
+     "under": true
+    }
+   },
+   "want": {
+    "res": true,
+    "actual": "2 sog"
+   }
+  },
+  {
+   "why": "soccer shots on target",
+   "game": "soccer",
+   "leg": {
+    "gid": "soccer-EVE-LIV-2026-11-29",
+    "key": "P:florian-wirtz-sot~soccer-EVE-LIV-2026-11-29:2",
+    "label": "Florian Wirtz 2+ shots on target",
+    "p": 0.6,
+    "sport": "soccer",
+    "comp": "Premier League",
+    "home": "EVE",
+    "away": "LIV",
+    "start": "2026-11-29T12:00:00Z",
+    "player": {
+     "name": "Florian Wirtz",
+     "team": "LIV",
+     "stat": "sot",
+     "thr": 2,
+     "under": false
+    }
+   },
+   "want": {
+    "res": true,
+    "actual": "2 sot"
+   }
+  },
+  {
+   "why": "soccer: a substitute who never came on did not play (void)",
+   "game": "soccer",
+   "leg": {
+    "gid": "soccer-EVE-LIV-2026-11-29",
+    "key": "P:joe-gomez-sot~soccer-EVE-LIV-2026-11-29:1",
+    "label": "Joe Gomez 1+ shots on target",
+    "p": 0.6,
+    "sport": "soccer",
+    "comp": "Premier League",
+    "home": "EVE",
+    "away": "LIV",
+    "start": "2026-11-29T12:00:00Z",
+    "player": {
+     "name": "Joe Gomez",
+     "team": "LIV",
+     "stat": "sot",
+     "thr": 1,
+     "under": false
+    }
+   },
+   "want": {
+    "res": "void",
+    "actual": "did not play (no line in the box score)"
+   }
+  }
+ ]
+}

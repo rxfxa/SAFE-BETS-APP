@@ -10,7 +10,7 @@
 // ESPN's score then includes extra-time goals. Postponed, cancelled or unfinished games stay ungraded too.
 //
 // Exports: SOCCER (feed league -> ESPN slug), boardUrls(game), sideScore(feedTeam, espnTeam), matchEvent(game, events),
-// finalOf(event, swap, sport), espnFinals(games, getJ).
+// finalOf(event, swap, sport), espnEvents(games, getJ, boards) (each game's event, used for box scores too), espnFinals(games, getJ, boards).
 const API = 'https://site.api.espn.com/apis/site/v2/sports/';
 export const SOCCER = {
   'Premier League': 'eng.1', Championship: 'eng.2', 'La Liga': 'esp.1', 'Serie A': 'ita.1', Bundesliga: 'ger.1', 'Ligue 1': 'fra.1',
@@ -96,16 +96,22 @@ export function finalOf(ev, swap, sport) {
   if (!Number.isFinite(hs) || !Number.isFinite(as)) return null;
   return swap ? { h: as, a: hs, note: st.detail || '' } : { h: hs, a: as, note: st.detail || '' };
 }
-// finals for many games at once: {gid: {h, a, note, espnId}}; getJ(url) returns parsed JSON or null. Boards are fetched once each.
-export async function espnFinals(games, getJ) {
-  const boards = new Map(), out = {};
+// the ESPN event of each game: {gid: {ev, swap}}; getJ(url) returns parsed JSON or null. Boards are fetched once each (pass the
+// same `boards` Map to later calls to share them).
+export async function espnEvents(games, getJ, boards = new Map()) {
+  const out = {};
   for (const g of games) {
     const evs = [], urls = boardUrls(g); let failed = !urls.length;
     for (const u of urls) { if (!boards.has(u)) boards.set(u, await getJ(u)); const b = boards.get(u); if (b && Array.isArray(b.events)) evs.push(...b.events); else failed = true; }
     if (failed) continue;  // a board that couldn't be fetched may hold the game's own event: leave it ungraded
     const seen = new Set(), uniq = evs.filter(e => !seen.has(e.id) && seen.add(e.id));
-    const m = matchEvent(g, uniq); if (!m) continue;
-    const f = finalOf(m.ev, m.swap, g.sport); if (f) out[g.id] = { ...f, espnId: m.ev.id };
+    const m = matchEvent(g, uniq); if (m) out[g.id] = m;
   }
+  return out;
+}
+// finals for many games at once: {gid: {h, a, note, espnId}}
+export async function espnFinals(games, getJ, boards = new Map()) {
+  const evs = await espnEvents(games, getJ, boards), out = {};
+  for (const g of games) { const m = evs[g.id]; if (!m) continue; const f = finalOf(m.ev, m.swap, g.sport); if (f) out[g.id] = { ...f, espnId: m.ev.id }; }
   return out;
 }

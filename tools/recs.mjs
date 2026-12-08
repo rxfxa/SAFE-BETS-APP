@@ -3,9 +3,13 @@
 //   node tools/recs.mjs grade      grade every saved day not fully graded yet: game legs from final scores (the app's own
 //                                  settle rules on data.json; a game that has left the feed, e.g. after a skipped run, is
 //                                  settled on ESPN's final score, see tools/espn_scores.mjs, and its legs say via: 'ESPN'),
-//                                  NBA player legs from ESPN box scores (site.api.espn.com)
+//                                  NBA player legs from ESPN box scores (site.api.espn.com), NFL / college / NHL / soccer player
+//                                  legs and anytime TDs from the box score of the game's ESPN event (tools/box_scores.mjs: reads
+//                                  leg_pairs.py's cache in .work/box, fetches what it lacks into .work/recbox)
 // Writes recs.json: {updated, days:[{day, made, parlays:[{id, tab, title, p, result, legs:[{gid,key,label,p,sport,home,away,
 // start, player?, res, actual}]}]}]} (last 30 days kept). Run snapshot after make_picks in the 3:47 AM run, grade before it.
+// A leg's res: true (hit), false (missed), 'void' (did not play), 'push' (an under exactly on a whole-number line); void and
+// pushed legs drop out of the parlay.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +18,8 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 import { execFileSync } from 'node:child_process';
-import { espnFinals } from './espn_scores.mjs';
+import { espnFinals, espnEvents, finalOf } from './espn_scores.mjs';
+import { BOX_SPORTS, gameBox, legSpec, gradeBoxLeg, settle, parlayResult } from './box_scores.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MODE = process.argv[2] || 'snapshot', OUT = path.join(ROOT, 'recs.json');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
@@ -78,6 +83,20 @@ try {
     // games that left the feed before they were graded (the feed drops finished games after a day or two, so a skipped run
     // would leave them pending for good): ESPN's final score, settled with the page's own rules on a stub of the game
     const allLegs = todo.flatMap(d => d.parlays.flatMap(P => P.legs));
+    // each game's full team names (ESPN matching needs them): from the feed, else from data.json as the earlier runs committed it
+    // (newest first)
+    const known = {}, hist = { hs: null, byH: new Map() };
+    const gameNames = async ids => {
+      const fresh = ids.filter(id => !known[id]);
+      Object.assign(known, await page.evaluate(ids => { const o = {}; for (const id of ids) { const g = SB.gameById(id); if (g) o[id] = { id, sport: g.sport, comp: g.comp, start: g.start, home: { abbr: g.home.abbr, name: g.home.name }, away: { abbr: g.away.abbr, name: g.away.name } }; } return o; }, fresh));
+      const missing = () => ids.filter(id => !known[id]);
+      if (missing().length && !hist.hs) { try { hist.hs = execFileSync('git', ['log', '--format=%h', '-n', '150', '--', 'data.json'], { cwd: ROOT }).toString().split('\n').filter(Boolean); } catch (e) { hist.hs = []; } }
+      for (const h of hist.hs || []) { if (!missing().length) break;
+        if (!hist.byH.has(h)) { let d = null; try { d = JSON.parse(execFileSync('git', ['show', `${h}:data.json`], { cwd: ROOT, maxBuffer: 64 << 20 }).toString()); } catch (e) {} hist.byH.set(h, ((d && d.games) || []).filter(g => g && g.id && g.home && g.away).map(g => ({ id: g.id, sport: g.sport, comp: g.comp, start: g.start, home: { abbr: g.home.abbr, name: g.home.name }, away: { abbr: g.away.abbr, name: g.away.name } }))); }
+        for (const g of hist.byH.get(h)) if (ids.includes(g.id) && !known[g.id]) known[g.id] = g; }
+      return ids.map(id => known[id]).filter(Boolean);
+    };
+    const espnBoards = new Map();  // ESPN scoreboards, shared by final scores and box scores
     const goneIds = [...new Set((await page.evaluate(legs => legs.map(L => {
       if (L.res != null || !L.sport || !L.home || !L.away || !L.start || Date.parse(L.start) > Date.now() - 4 * 3600e3) return null;
       const g = SB.gameById(L.gid); if (g && SB.isFinal(g)) return null;
@@ -85,21 +104,24 @@ try {
       return SB.evalMarket(st, L.key, 1, 0) != null || SB.evalMarket(st, L.key, 0, 0) != null ? L.gid : null;  // settles on a score alone
     }), allLegs)).filter(Boolean))];
     if (goneIds.length) {
-      const known = await page.evaluate(ids => { const o = {}; for (const id of ids) { const g = SB.gameById(id); if (g) o[id] = { id, sport: g.sport, comp: g.comp, start: g.start, home: { abbr: g.home.abbr, name: g.home.name }, away: { abbr: g.away.abbr, name: g.away.name } }; } return o; }, goneIds);
-      // full team names: from data.json as the earlier runs committed it (newest first)
-      const missing = () => goneIds.filter(id => !known[id]);
-      if (missing().length) {
-        let hs = []; try { hs = execFileSync('git', ['log', '--format=%h', '-n', '150', '--', 'data.json'], { cwd: ROOT }).toString().split('\n').filter(Boolean); } catch (e) {}
-        for (const h of hs) { if (!missing().length) break; let d = null; try { d = JSON.parse(execFileSync('git', ['show', `${h}:data.json`], { cwd: ROOT, maxBuffer: 64 << 20 }).toString()); } catch (e) { continue; }
-          for (const g of (d && d.games) || []) if (goneIds.includes(g.id) && !known[g.id] && g.home && g.away) known[g.id] = { id: g.id, sport: g.sport, comp: g.comp, start: g.start, home: { abbr: g.home.abbr, name: g.home.name }, away: { abbr: g.away.abbr, name: g.away.name } }; }
-      }
-      const finals = await espnFinals(Object.values(known), getJ);
+      const finals = await espnFinals(await gameNames(goneIds), getJ, espnBoards);
       const got = await page.evaluate(({ legs, finals }) => legs.map(L => { const f = finals[L.gid]; if (!f || L.res != null) return null;
         const st = { id: L.gid, sport: L.sport, comp: L.comp || '', start: L.start, home: { abbr: L.home, name: L.home }, away: { abbr: L.away, name: L.away }, status: 'closed' };
         const r = SB.evalMarket(st, L.key, f.h, f.a); return r == null ? null : { res: r, actual: `${L.home} ${f.h}-${f.a} ${L.away}` }; }), { legs: allLegs, finals });
       let n = 0; allLegs.forEach((L, i) => { const r = got[i]; if (r && L.res == null) { L.res = r.res; L.actual = r.actual; L.via = 'ESPN'; n++; } });
       const left = goneIds.filter(id => !finals[id]);
       console.log(`games that left the feed: ${goneIds.length}; ESPN final scores for ${Object.keys(finals).length} (${n} legs settled)` + (left.length ? `; still ungraded: ${left.join(', ')}` : ''));
+    }
+    // NFL / college / NHL / soccer player legs and anytime TDs: the player's line in the box score of the game's own ESPN event
+    // (found as for final scores above), read from a cache or fetched once (tools/box_scores.mjs, which has the rules)
+    const boxLegs = allLegs.filter(L => L.res == null && BOX_SPORTS.has(L.sport) && legSpec(L) && L.start && Date.parse(L.start) <= Date.now() - 4 * 3600e3);
+    if (boxLegs.length) {
+      const ids = [...new Set(boxLegs.map(L => L.gid))], games = await gameNames(ids), evs = await espnEvents(games, getJ, espnBoards), got = {};
+      for (const g of games) { const m = evs[g.id]; if (m && finalOf(m.ev, m.swap, g.sport)) got[g.id] = { box: await gameBox(g, m.ev, getJ, ROOT), swap: m.swap }; }
+      let n = 0, dnp = 0;
+      for (const L of boxLegs) { const b = got[L.gid], r = b && b.box ? gradeBoxLeg(L, b.box, b.swap) : null; if (!r) continue; L.res = r.res; L.actual = r.actual; n++; if (r.res === 'void') dnp++; }
+      const noBox = ids.filter(id => !(got[id] && got[id].box));
+      console.log(`NFL / college / NHL / soccer player legs: ${n} of ${boxLegs.length} graded from ESPN box scores (${dnp} did not play)` + (noBox.length ? `; no final box score yet for ${noBox.join(', ')}` : ''));
     }
     // NBA box scores: one scoreboard per US date, one summary per game
     const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba', FIX = { NY: 'NYK', GS: 'GSW', SA: 'SAS', NO: 'NOP', UTAH: 'UTA', WSH: 'WAS' }, ours = a => FIX[a] || a;
@@ -126,14 +148,11 @@ try {
         continue;
       }
       const v = line[L.player.stat]; if (!Number.isFinite(v)) continue;
-      L.res = L.player.under ? v < L.player.thr : v >= L.player.thr; L.actual = `${v} ${L.player.stat}`;
+      const r = settle(v, +L.player.thr, !!L.player.under); if (r == null) continue;
+      L.res = r; L.actual = `${v} ${L.player.stat}`;
     }
     let graded = 0;
-    for (const d of todo) for (const P of d.parlays) {
-      const live = P.legs.filter(L => L.res !== 'void');
-      P.result = live.some(L => L.res === false) ? 'lost' : live.length && live.every(L => L.res === true) ? 'won' : P.legs.every(L => L.res === 'void') ? 'void' : 'pending';
-      if (P.result !== 'pending') graded++;
-    }
+    for (const d of todo) for (const P of d.parlays) { P.result = parlayResult(P); if (P.result !== 'pending') graded++; }
     console.log(`graded ${graded} parlays across ${todo.length} day(s); ${todo.flatMap(d => d.parlays).filter(P => P.result === 'won').length} won`);
   }
   if (errors.length) console.error('page errors (ignored):', errors.slice(0, 2).join(' | '));

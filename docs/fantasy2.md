@@ -44,7 +44,8 @@ an estimate; small samples are labelled; never "guaranteed", "lock" or "due".
   `cursor`: read the OpenAPI for the exact values), `user-stats?user=`, `positions?user=&status=CLOSED|OPEN&...`
   (each position: title, slug, event_slug, outcome, avg_price, current_price, total_cost_usdc, realized_pnl, status
   OPEN | REDEEMABLE | REDEEMABLE_LOST | MERGEABLE | CLOSED, end_date, name), `positions/combos?user=` (Polymarket parlays),
-  `resolutions`. Polite: < 400 requests a run, backoff on 429, 20 s timeouts. **Never use or store any API key**
+  `resolutions`. Polite: < 400 requests a run, backoff on 429 (Retry-After read as seconds or an HTTP date, 0-30 s), 20 s
+  timeouts, and a host that fails 8 times in a row is skipped for the rest of the run. **Never use or store any API key**
   (a Polymarket key was once pasted in chat: never use it).
 
 Team abbreviations in fantasy2.json use the feed's convention (ESPN → ours: NY→NYK, GS→GSW, SA→SAS, NO→NOP, UTAH→UTA,
@@ -64,7 +65,10 @@ WSH→WAS), the same map tools/recs.mjs uses to grade.
     "ATL|aaron-wiggins": { "name": "Aaron Wiggins", "team": "ATL", "pos": "G", "gp": 22, "starts": 3,
       "avg":  { "min": 25.5, "pts": 14.0, "reb": 3.5, "ast": 2.3 },     // every game played
       "bench":{ "gp": 19, "min": 24.1, "pts": 13.2, "reb": 3.4, "ast": 2.2 }, // bench games only
-      "log": [ ["2026-12-05", "PHI", 1, 0, 31, 18, 7, 3] ]  // last 15: date, opp, home(1/0), start(1/0), min, pts, reb, ast (newest last)
+      "log": [ ["2026-12-05", "PHI", 1, 0, 31, 18, 7, 3] ]  // date, opp, home(1/0), start(1/0), min, pts, reb, ast (newest last):
+                                                            // his last 15 games, reaching back far enough to hold his last 15
+                                                            // games of his line's kind (bench, or starts for a role player), so
+                                                            // the tab's 500,000 runs replay the same games the hit counts use
     }
   },
   "lines": [                           // "off the books": every candidate line, best first
@@ -110,12 +114,13 @@ WSH→WAS), the same map tools/recs.mjs uses to grade.
 
 Fields the tool also writes and the tab reads (beyond the shape above):
 - `lines[]`: `sneaky` (true on each player's sneaky line per stat; the tab works it out by the rule below when it is absent),
-  `status` (questionable / day-to-day: marked, never in a parlay), `hits.season` (all games), `hits.bench` (null on role
-  lines), `boost.hits`.
+  `status` (questionable / day-to-day: marked, never in a parlay; probable: marked, can be in a parlay, "check before you
+  bet"), `hits.season` (all games), `hits.bench` (null on role lines), `boost.hits`.
 - `players[k].status` (the injury report's status; a player can be listed `out` when he is in `plays` only).
 - `bettors[].record.since` (the first settled position counted, when the pages were cut); open and tracked picks also carry
   `cond`, `oi`, `league`, `end`, `url`; `copy[]` carries `against` and `end`; combo legs carry `url`.
-- `excluded.unread`: leaderboard names whose records couldn't be read (only when nonzero).
+- `excluded.unread`: leaderboard names whose records couldn't be read, including an account with no all-time profit figure
+  (only when nonzero).
 - Leg keys in recs.json: `P:<namekey>-<stat>~<gid>:<line>`, where the gid may be `espn:<id>` (split on the last `:`).
 
 ## Rules
@@ -123,7 +128,10 @@ Fields the tool also writes and the tab reads (beyond the shape above):
 **Bench candidates** (teams playing on `day`):
 - 8+ bench games this season, bench in 70%+ of his games and in each of his last 3 games played;
 - played in his team's last game (else likely hurt or out of the rotation; said in `notes` how many were dropped);
-- not out / doubtful in injuries.json; questionable / day-to-day stay in `lines` (marked) but never in a parlay.
+- not out / doubtful in injuries.json; questionable / day-to-day stay in `lines` (marked) but never in a parlay; probable
+  players are expected to play, so they can be in a parlay (marked, with "check before you bet").
+- names are matched on a key that drops dots, accents and Jr / Sr / II-V ("K.J. Wagler" in a box score is "KJ Wagler" on the
+  injury report).
 - `kind: 'role'` lines: players who start but average under 26 minutes, for the off-the-books table only.
 
 **Lines**: whole-number ladders `pts 4-25, reb 2-12, ast 1-10, pra 6-35, pr 5-30`; for each player and stat keep the lines
@@ -139,8 +147,9 @@ Minimum meaningful lines: pts 4+, reb 2+, ast 2+, pra 8+, pr 6+.
   normal fit (said in `why`);
 - **next man up** boost: when a teammate who started 50%+ of the team's games is out / doubtful today, look up the games
   this season that teammate missed (no row or a DNP in the team's box score) and the candidate played: with 3+ such games,
-  blend his mean toward those games' mean with weight n/(n+5), and record `boost` (`out`, `n`, `avg`, `hits`). Label n < 5 as
-  a small sample in `why`.
+  blend his mean toward those games' mean with weight n/(n+5), and record `boost` (`out`, `n`, `avg`, `hits`) only when those
+  games' mean is above his own bench mean (before any minutes-trend scaling: a scaled-down mean must not make an ordinary
+  night look like a boost). Label n < 5 as a small sample in `why`.
 - `fair` = fair American odds of p (no vig), e.g. p .81 → -426.
 
 **Parlays** (`f2-bench3` 3 legs, `f2-bench5` 5 legs, `f2-nextman` 2-4 boosted legs when there are 2+):
@@ -158,8 +167,11 @@ tags: "season high" (his season-high points), "off the bench", "double-double", 
 - a candidate's record = his settled positions (CLOSED / REDEEMABLE / REDEEMABLE_LOST) on markets in our leagues (NBA, NFL,
   college football, NHL, soccer leagues the app covers, UFC), from slugs / titles; won = realized profit > 0 (or resolved at 1);
   `roi` = profit / money staked;
-- left out (counted in `excluded`): market makers or high-volume traders (more than 5,000 trades, or volume more than 40x their profit, or rebates
-  over a third of their profit), fewer than 30 settled bets in our leagues, roi under 3%, or mostly other markets;
+- left out (counted in `excluded`), in this order: no all-time profit figure (`unread`); market makers or high-volume traders
+  (more than 5,000 trades, or volume more than 40x the size of their all-time profit, or rebates over a third of it, whether
+  that profit is a gain or a loss); losing money overall (all-time profit 0 or less) or roi under 3% in our leagues
+  (`losing`); fewer than 30 settled bets in our leagues (`fewBets`); mostly other markets (`otherSports`). The tab labels
+  `losing` "losing money overall or under +3% on money staked in our leagues";
 - keep up to 12, best roi first among those with 50+ settled bets, then the rest;
 - `name`: their public username; a default wallet-style username ("0x...-<digits>") shows as a short wallet "0x2c33…0563";
   `profile` is always their public Polymarket profile link; `x` only when their profile lists one;
@@ -183,7 +195,9 @@ Key `fantasy2`, label "Fantasy 2.0", in "Safe Bets picks" and in fantasy mode (B
    🎲 500,000 runs (each run replays, per leg, a random game from the player's own last 15 bench games, uniform; show the hit
    rate of the whole parlay and of each leg, seeded with `SB.rng`/`SB.hashStr` so it's repeatable), Save to My Parlays
    (`data-savep`-style button so tiers' SAVE_SEL gates it; legs saved with `custom: true` and the game's teams / start), and
-   "Open in builder" only when every leg's game is in the feed and the player exists in the engine.
+   "Open in builder" only when every leg's game is in the feed and the player exists in the engine. The 🎲 button stays
+   focusable while it runs (`aria-disabled`, not `disabled`) and a polite live region on the card says when the runs start and
+   what they found. Saved legs carry `player` (name, team, stat, line), so Chat can grade them from box scores.
 2. **Off the books**: the `lines` table (player, line, L10, L15, bench season, our chance, fair odds, minutes), filters by team
    and stat, sneaky lines marked, questionable players marked. The note: the app has no sportsbook prop feed, these are our own
    prices from box scores; many apps don't offer these lines, and where one does, compare its price with the fair odds.
@@ -192,7 +206,13 @@ Key `fantasy2`, label "Fantasy 2.0", in "Safe Bets picks" and in fantasy mode (B
    the "Copy" block (consensus sides, with who holds them); our own tracking since we started following; why names were left
    out (`excluded`); the notes.
 4. **Great plays & profiles**: the plays list; tapping a player opens his profile (a sheet via `SB.openSheet`): season line,
-   bench vs all games, last 15 games table, minutes trend, the lines we priced for him.
+   bench vs all games, last 15 games table, minutes trend, the lines we priced for him. Closing the sheet puts focus back on
+   the name or chip that opened it; a profile never opens over the locked preview (`goTab('fantasy2', {player})` included).
+
+**Records** (index.html, ask.js): saved `f2-*` parlays are graded by tools/recs.mjs and shown in Past Slips and in My Parlay
+Picks' record as their own type "Fantasy 2.0" (against our box-score estimates, never with a "replacement" card); they are
+left out of Fantasy Parlay's record and of "Lessons so far" (whose expected rates are the engine's). Chat grades their pra /
+pr legs from the box scores ("16 PRA"), not as "did not play".
 
 States: loading; failed load (said, with a retry; never shown as empty); no games today (say so, still show plays, profiles
 and bettors); fewer than 3 sneaky lines (say so). Works at 390 px with no horizontal page scroll. Free / Fantasy tiers see
@@ -204,8 +224,12 @@ the usual blurred preview (tiers.js handles that by NEED).
   --out <tmp>` and checks: bench detection (first 5 rows = starts), hit counts recomputed independently from the saved box
   scores, `asOf` < `day`, no out / doubtful player in a parlay, parlay rules (one per player, ≤ 2 a game, no two teammates on
   one stat), p in (0,1) and fair odds consistent with p, bettors' exclusions applied, names / profile links present, stakes
-  bucketed, tracked picks carried over and settled, no secrets.
+  bucketed, tracked picks carried over and settled, no secrets; also a minutes-down next-man-up case, dotted names, Retry-After
+  dates and the give-up, `--replay` writing the box-score cache, and the cache format byte for byte against
+  tools/leg_pairs.py's own `extract`.
 - tests/fantasy2.test.mjs (harness, 390 and 1280 px), on the tool's own offline output (the tool test keeps it byte for
   byte; a hostile copy covers escaping and unsafe links, and recs.mjs grades it into Past Slips): the tab renders each view from the fixture, swap keeps the rules and
   undo works, the 500,000-run sim is repeatable and close to the product for independent legs, save adds to My Parlays,
-  links are safe, the load failure state, no horizontal scroll, no console errors, tiers: Free sees the preview.
+  Open in builder against an oracle of the test's own (the pinned feed and the engine's raw player rows), links are safe, the
+  load failure state, no horizontal scroll, no console errors, focus and live regions, the records (f2 out of Fantasy
+  Parlay's record and the lessons, Chat's pra / pr grading), tiers: Free sees the preview.

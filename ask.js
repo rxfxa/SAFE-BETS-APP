@@ -207,10 +207,12 @@
   // season: season averages come from tot / gp, splits and game logs from the logged games (the answer says when that is fewer).
   // Box-score and result dates are each game's UTC start date (a US evening game is logged the next day).
   const SF = { min: 'minutes', pts: 'points', reb: 'rebounds', ast: 'assists', pa: 'pass attempts', pyd: 'passing yards', ptd: 'passing TDs', ra: 'carries', ryd: 'rushing yards', rtd: 'rushing TDs',
-    tgt: 'targets', rec: 'receptions', recyd: 'receiving yards', ctd: 'receiving TDs', td: 'touchdowns', g: 'goals', a: 'assists', hpts: 'points', sog: 'shots on goal', sot: 'shots on target', sh: 'shots' };
+    tgt: 'targets', rec: 'receptions', recyd: 'receiving yards', ctd: 'receiving TDs', td: 'touchdowns', g: 'goals', a: 'assists', hpts: 'points', sog: 'shots on goal', sot: 'shots on target', sh: 'shots',
+    pra: 'points + rebounds + assists', pr: 'points + rebounds' };
   const SF1 = { min: 'minute', pts: 'point', reb: 'rebound', ast: 'assist', pa: 'pass attempt', pyd: 'passing yard', ptd: 'passing TD', ra: 'carry', ryd: 'rushing yard', rtd: 'rushing TD',
-    tgt: 'target', rec: 'reception', recyd: 'receiving yard', ctd: 'receiving TD', td: 'touchdown', g: 'goal', a: 'assist', hpts: 'point', sog: 'shot on goal', sot: 'shot on target', sh: 'shot' };
-  const SFS = { min: 'MIN', pts: 'PTS', reb: 'REB', ast: 'AST', pa: 'ATT', pyd: 'PASS YDS', ptd: 'PASS TD', ra: 'CAR', ryd: 'RUSH YDS', rtd: 'RUSH TD', tgt: 'TGT', rec: 'REC', recyd: 'REC YDS', ctd: 'REC TD', td: 'TD', g: 'G', a: 'A', hpts: 'PTS', sog: 'SOG', sot: 'SOT', sh: 'SH' };
+    tgt: 'target', rec: 'reception', recyd: 'receiving yard', ctd: 'receiving TD', td: 'touchdown', g: 'goal', a: 'assist', hpts: 'point', sog: 'shot on goal', sot: 'shot on target', sh: 'shot',
+    pra: 'point, rebound or assist', pr: 'point or rebound' };
+  const SFS = { min: 'MIN', pts: 'PTS', reb: 'REB', ast: 'AST', pa: 'ATT', pyd: 'PASS YDS', ptd: 'PASS TD', ra: 'CAR', ryd: 'RUSH YDS', rtd: 'RUSH TD', tgt: 'TGT', rec: 'REC', recyd: 'REC YDS', ctd: 'REC TD', td: 'TD', g: 'G', a: 'A', hpts: 'PTS', sog: 'SOG', sot: 'SOT', sh: 'SH', pra: 'PRA', pr: 'P+R' };
   const unitOf = (f, n) => (Math.abs(n) === 1 ? SF1[f] : SF[f]) || f;
   const todayU = () => new Date(Date.now()).toISOString().slice(0, 10);
   const dAdd = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
@@ -232,9 +234,11 @@
   const freqW = q => (!num(q) ? '' : q <= .005 ? 'almost never' : q >= .995 ? 'almost every time' : q < .15 ? `about 1 time in ${Math.round(1 / q)}` : `about ${Math.round(q * 10)} times in 10`);
 
   const xOf = sp => { const X = sIndex(); return X && X[sp] ? X[sp] : null; };
-  function hasF(sp, f) { const X = xOf(sp); if (!X) return false; const F = X.fields; return f === 'td' ? F.includes('rtd') && F.includes('ctd') : f === 'hpts' ? sp === 'nhl' && F.includes('g') : F.includes(f); }
-  function rv(sp, r, f) { const X = xOf(sp); if (!X) return 0; if (f === 'td') return (val(X, r, 'rtd') || 0) + (val(X, r, 'ctd') || 0); if (f === 'hpts') return (val(X, r, 'g') || 0) + (val(X, r, 'a') || 0); return val(X, r, f) || 0; }
-  function tv(sp, tot, f) { const X = xOf(sp); if (!X) return 0; const g = k => { const i = X.fields.indexOf(k); return i < 0 ? 0 : +((tot || [])[i]) || 0; }; return f === 'td' ? g('rtd') + g('ctd') : f === 'hpts' ? g('g') + g('a') : g(f); }
+  // NBA sums (Fantasy 2.0's legs, tools/nba_grade.mjs): pra = points + rebounds + assists, pr = points + rebounds
+  const SUMF = { pra: ['pts', 'reb', 'ast'], pr: ['pts', 'reb'] };
+  function hasF(sp, f) { const X = xOf(sp); if (!X) return false; const F = X.fields; return f === 'td' ? F.includes('rtd') && F.includes('ctd') : f === 'hpts' ? sp === 'nhl' && F.includes('g') : SUMF[f] ? sp === 'nba' && SUMF[f].every(k => F.includes(k)) : F.includes(f); }
+  function rv(sp, r, f) { const X = xOf(sp); if (!X) return 0; if (f === 'td') return (val(X, r, 'rtd') || 0) + (val(X, r, 'ctd') || 0); if (f === 'hpts') return (val(X, r, 'g') || 0) + (val(X, r, 'a') || 0); if (SUMF[f]) return SUMF[f].reduce((a, k) => a + (val(X, r, k) || 0), 0); return val(X, r, f) || 0; }
+  function tv(sp, tot, f) { const X = xOf(sp); if (!X) return 0; const g = k => { const i = X.fields.indexOf(k); return i < 0 ? 0 : +((tot || [])[i]) || 0; }; return f === 'td' ? g('rtd') + g('ctd') : f === 'hpts' ? g('g') + g('a') : SUMF[f] ? SUMF[f].reduce((a, k) => a + g(k), 0) : g(f); }
   function showF(sp, pos) {
     if (sp === 'nba') return ['pts', 'reb', 'ast', 'min'];
     if (sp === 'nhl') return ['g', 'a', 'hpts', 'sog'];
@@ -555,7 +559,7 @@
   const recsD = () => { const R = SB.DATA && SB.DATA.recs; return R && Array.isArray(R.days) ? R : null; };
   // the same groups as the app's "How our parlays did" (index.html REC_TYPE), so the numbers match that page
   const REC_TYPE = id => (/^mp-exact/.test(id) ? 'Exact score' : /^mp-sgp|^sgp/.test(id) ? 'Same game' : /^mp-mixed/.test(id) ? '10-leg mix' : /^mp-nba/.test(id) ? 'NBA props (picks)' : /^mp-dog|^up/.test(id) ? 'Underdogs / upsets'
-    : /^stk/.test(id) ? 'Duo / trio stacks' : /^mega/.test(id) ? '20-leg combo' : /^pt-/.test(id) ? 'Weekend patterns' : /^fantasy$/.test(id) ? 'Fantasy' : /^hy/.test(id) ? 'High yield' : /^p[sh]\d|^fs/.test(id) ? 'NBA props tickets' : 'Other');
+    : /^stk/.test(id) ? 'Duo / trio stacks' : /^mega/.test(id) ? '20-leg combo' : /^pt-/.test(id) ? 'Weekend patterns' : /^fantasy$/.test(id) ? 'Fantasy' : /^hy/.test(id) ? 'High yield' : /^p[sh]\d|^fs/.test(id) ? 'NBA props tickets' : /^f2-/.test(id) ? 'Fantasy 2.0' : 'Other');
   const REC_NAME = [[/^fsday/, 'Safest games combined'], [/^fs\d/, 'Highest-floor legs (one game)'], [/^ps\d/, 'Safer prop ticket'], [/^ph\d/, 'High-yield prop ticket'], [/^hy\d/, 'High-yield fantasy ticket'], [/^mega/, '20-leg safest combo'],
     [/^stk/, 'Duo / trio stack'], [/^rec4/, '4-leg reception parlay'], [/^sgp$/, 'Fantasy same game parlay'], [/^fantasy$/, 'Fantasy ticket'], [/^pairs/, 'Paired parlay (legs that help each other)'], [/^trend/, 'Team trends parlay'],
     [/^pt-crazy3/, 'Weekend patterns: 3-upset lotto'], [/^pt-crazy5/, 'Weekend patterns: full chaos 5'], [/^pt-runs/, 'Weekend patterns: unbeaten runs end'], [/^pt-steady/, 'Weekend patterns: the steady weekend']];
@@ -1297,7 +1301,8 @@
       if (!R) return rec ? fromRec(base) : { ...base, status: 'unknown', detail: `${info.name} isn't in this season's box scores.` };
       const P = seasonPlayer(R.sp, R.p); Object.assign(base, { name: P.name, team: P.team, pos: P.pos, P });
       const i = d ? P.rows.findIndex(r => r.d === d) : -1;
-      if (i < 0 || !hasF(P.sp, info.f)) {
+      if (i >= 0 && !hasF(P.sp, info.f)) return rec ? fromRec(base) : { ...base, status: 'unknown', detail: `he played on ${fmtD(d)}, but the app can't grade ${SF[info.f] || 'this stat'} from its box scores yet` };
+      if (i < 0) {
         if (rec) return fromRec(base);
         const st = Date.parse(L.start || '');
         if ((isFinite(st) && st > Date.now()) || (d && d > todayU())) return { ...base, status: 'pending', detail: 'not played yet' };

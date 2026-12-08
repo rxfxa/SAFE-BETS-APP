@@ -15,7 +15,8 @@ prices. Run by the 3:47 AM job after the injury report and before `node tools/re
               with each game's Los Angeles day), espn.json and polymarket.json (saved responses by URL), manifest.json
               (day and the paths of the injuries / feed / previous files, relative to DIR)
   --record    save every scoreboard / Polymarket response by URL to FILE (to build test fixtures)
-  --replay    with --offline: answer requests from a file --record wrote
+  --replay    with --offline: answer requests from a file --record wrote (box scores the cache lacks are then "fetched" from
+              it and written to --cache as a live run would, so the cache format can be tested without the network)
 
 Box scores (ESPN, site.api.espn.com): a player-game is a start when he is among his team's first 5 rows (ESPN lists the
 5 starters first); a row with 0 or no minutes is a DNP. A game counts when its Los Angeles day is before --day (each
@@ -32,23 +33,28 @@ pts+reb), with continuity (N - .5); then shrunk toward his last-15 hit rate: p =
   - minutes trend: when his last-5 minutes are 15%+ under his last-15 average, the mean is scaled by the ratio first;
   - next man up: when a teammate who started 50%+ of the team's games is out / doubtful, the games this season that
     teammate missed (no row or a DNP) and the candidate played (3+) pull his mean toward those games' mean with weight
-    n/(n+5); fewer than 5 such games is labelled a small sample.
+    n/(n+5); fewer than 5 such games is labelled a small sample. Only a line whose boost games beat his own last-15 mean
+    (unscaled by the minutes trend) goes in the Next man up parlay.
   fair = the fair American odds of p (no vig). Ladders: pts 4-25, reb 2-12, ast 2-10, pra 8-35, pr 6-30; a line is kept
   when 0.55 <= p <= 0.95. The "sneaky" line of a player's stat is the highest with 8+ of his last 10 and p >= 0.70.
+Profiles: `log` is his last 15 games, reaching further back when needed so it holds the last 15 games of the kind his
+lines use (bench games, or starts for a role line): the tab's 500,000 runs replay exactly the games behind L15.
 Parlays: sneaky bench lines of active players, one line per player, never two teammates on one stat, at most 2 legs a
 game, different games first, points legs get a .06 selection bonus between similar chances (never added to p); p is the
 product (teammates' lines barely move together: +0.06 measured on this season's box scores).
 
 Bettors (Polymarket Data API v2, public, no key: data-api.polymarket.com/v2): the sports leaderboard's top 50 by profit for
-the month and all time. Market makers are left out (more than 5,000 markets traded, all-time volume over 40x their
-realized profit, or maker rebates over a third of it), as are those with fewer than 30 settled bets in our leagues (NBA,
-NFL, college football, NHL, UFC and the app's soccer leagues), mostly other markets, or under 3% return. A record is the
+the month and all time. Left out: market makers and high-volume traders (more than 5,000 markets traded, all-time volume
+over 40x their realized profit - its size when the profit is a loss - or maker rebates over a third of it), accounts whose
+all-time realized profit across all of Polymarket is a loss or zero (counted as losing), and those with fewer than 30
+settled bets in our leagues (NBA, NFL, college football, NHL, UFC and the app's soccer leagues), mostly other markets, or
+under 3% return. An account whose all-time figure can't be read counts as unread. A record is the
 settled positions (closed, or resolved and not yet redeemed, won or lost), from one page (500) of each, counted from where
 both pages are complete; won = the position's profit > 0. Open picks are shown with stakes as ranges only. Tracked picks are carried over from the
 previous file and settled from the bettor's positions or /v2/resolutions; 30 days kept. Combos are their open Polymarket
 parlays they back ("Yes"), every leg in our leagues.
 """
-import json, math, os, re, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
+import email.utils, json, math, os, re, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
@@ -89,9 +95,25 @@ notes, warn = [], []
 
 
 # ---------- network: live (urllib through the environment's proxy), recorded, or replayed from fixtures ----------
+def retry_after(v, now=None):
+    """seconds to wait from a Retry-After header (seconds or an HTTP date), 5 when it can't be read, within 0-30"""
+    try:
+        w = float(v)
+    except (TypeError, ValueError):
+        try:
+            t = email.utils.parsedate_to_datetime(str(v))
+            w = ((t if t.tzinfo else t.replace(tzinfo=timezone.utc)) - (now or datetime.now(timezone.utc))).total_seconds()
+        except Exception:  # noqa: BLE001
+            w = 5.0
+    return max(0.0, min(30.0, w if w == w else 5.0))
+
+
 class Net:
+    GIVE_UP = 8  # consecutive failed requests to one host: the rest of the run skips it (its section is kept from the last file)
+
     def __init__(self):
         self.count, self.fail, self.saved = 0, 0, {}
+        self.bad = Counter()
         self.replay = {}
         if OFFLINE:
             for f in ([os.path.join(FIX, 'espn.json'), os.path.join(FIX, 'polymarket.json')] if FIX else []) + ([opt('--replay')] if opt('--replay') else []):
@@ -103,6 +125,11 @@ class Net:
     def get(self, url, record=True):
         if OFFLINE:
             return self.replay.get(url)
+        host = urllib.parse.urlsplit(url).hostname
+        if self.bad[host] >= self.GIVE_UP:
+            self.fail += 1
+            return None
+        down = True
         for i in range(3):
             self.count += 1
             try:
@@ -110,23 +137,26 @@ class Net:
                     d = json.loads(r.read().decode())
                 if RECORD and record:
                     self.saved[url] = d
+                self.bad[host] = 0
                 return d
             except urllib.error.HTTPError as e:
-                if e.code == 429:  # heavy load: wait as asked (capped), then retry
-                    time.sleep(min(30, float(e.headers.get('Retry-After') or 5)))
+                if e.code == 429:  # heavy load: wait as asked (seconds or a date, capped at 30 s), then retry
+                    time.sleep(retry_after(e.headers.get('Retry-After') if e.headers else None))
                     continue
-                if 400 <= e.code < 500:
+                if 400 <= e.code < 500:  # an answer about this request, not a host that is down
+                    down = False
                     break
             except Exception:  # noqa: BLE001
                 pass
             time.sleep(1.5 * (i + 1))
         self.fail += 1
+        self.bad[host] = self.bad[host] + 1 if down else 0
         return None
 
 
 net = Net()
 nk = lambda s: re.sub(r'[^a-z0-9]+', '-', unicodedata.normalize('NFD', str(s or '').lower()).encode('ascii', 'ignore').decode()).strip('-')
-nm = lambda s: re.sub(r'-(jr|sr|ii|iii|iv)$', '', nk(s).replace('.', ''))  # for matching names across sources
+nm = lambda s: re.sub(r'-(jr|sr|ii|iii|iv|v)$', '', nk(str(s or '').replace('.', '')))  # matching across sources: P.J. = PJ, no Jr. / III
 num = lambda x: float(x) if re.fullmatch(r'-?\d+(\.\d+)?', str(x or '').strip()) else 0.0
 la_day = lambda iso: datetime.fromisoformat(str(iso).replace('Z', '+00:00')).astimezone(LA).date().isoformat()
 
@@ -225,7 +255,7 @@ def season_boxes():
     idx.setdefault('ev', {})
     idx.setdefault('done', [])
     fetched = failed = 0
-    if not OFFLINE:
+    if not OFFLINE or opt('--replay'):
         todo = [SEASON_START + timedelta(days=i) for i in range((D0 - SEASON_START).days) if (SEASON_START + timedelta(days=i)).isoformat() not in idx['done']]
         with ThreadPoolExecutor(6) as ex:
             boards = list(ex.map(board_events, todo))
@@ -374,7 +404,8 @@ def price_player(pl, kind, boost):
             bmean = sum(bv) / len(bv)
             w = boost['n'] / (boost['n'] + 5)
             mm = base * (1 - w) + w * bmean
-            bo = {'out': boost['out'], 'n': boost['n'], 'avg': round(bmean, 1), 'up': bmean > base, '_v': bv, 'who': boost['who']}
+            # "up": his games without the starter beat his own last-15 mean (not the minutes-scaled one, which can sit below it)
+            bo = {'out': boost['out'], 'n': boost['n'], 'avg': round(bmean, 1), 'up': bmean > m, '_v': bv, 'who': boost['who']}
         s = max(sd, floor_sd(stat, mm))
         lo, hi = LADDER[stat]
         lines = []
@@ -467,14 +498,21 @@ def next_man(T, team_games, players, inj, key):
     return {'out': [n for _, n, _ in outs], 'who': who, 'n': len(mine), 'games': mine} if len(mine) >= 3 else None
 
 
-def profile(pl):
+def profile(pl, kind=None):
+    """season line, bench line and `log`: the last 15 games, or further back so it holds his last 15 games of `kind` (bench /
+    role = starts), the games the tab's runs replay"""
     G = pl['games']
     av = lambda X, s: round(sum(g[s] for g in X) / len(X), 1) if X else None
     B = [g for g in G if g['start'] == 0]
+    n = 15
+    if kind in ('bench', 'role'):
+        idx = [i for i, g in enumerate(G) if g['start'] == (0 if kind == 'bench' else 1)][-15:]
+        if idx:
+            n = max(n, len(G) - idx[0])
     return {'name': pl['name'], 'team': pl['team'], 'pos': pl.get('pos'), 'gp': len(G), 'starts': sum(g['start'] for g in G),
             'avg': {s: av(G, s) for s in ('min', 'pts', 'reb', 'ast')},
             'bench': {'gp': len(B), **{s: av(B, s) for s in ('min', 'pts', 'reb', 'ast')}} if B else None,
-            'log': [[g['day'], g['opp'], g['home'], g['start'], round(g['min']), round(g['pts']), round(g['reb']), round(g['ast'])] for g in G[-15:]]}
+            'log': [[g['day'], g['opp'], g['home'], g['start'], round(g['min']), round(g['pts']), round(g['reb']), round(g['ast'])] for g in G[-n:]]}
 
 
 def pick_legs(pool, n, gmax=2):
@@ -696,12 +734,19 @@ def bettors(feed, prev):
             continue
         d = s.get('data') or {}
         a = d.get('all_time_pnl') or {}
+        if a.get('realized_pnl') is None:  # no all-time figure: can't tell a market maker or a loser from a sharp
+            excl['unread'] += 1
+            continue
         prof = float(a.get('realized_pnl') or 0)
-        b['allTime'] = round(prof) if a.get('realized_pnl') is not None else None
         vol = float(a.get('volume_usdc') or 0)
         reb = float(a.get('maker_rebate') or 0)
-        if int(d.get('trades') or 0) > 5000 or (prof > 0 and (vol > 40 * prof or reb > prof / 3)):
+        # market makers and high-volume traders, whatever the sign of their profit (volume against its size), then accounts
+        # that lose money across all of Polymarket: neither is "consistent", however their sports page reads
+        if int(d.get('trades') or 0) > 5000 or vol > 40 * abs(prof) or reb > abs(prof) / 3:
             excl['marketMakers'] += 1
+            continue
+        if prof <= 0:
+            excl['losing'] += 1
             continue
         left.append(b)
 
@@ -770,8 +815,7 @@ def bettors(feed, prev):
         out.append({'wallet': w, 'name': name, 'profile': f'https://polymarket.com/profile/{w}', 'x': b['x'], 'board': b['board'],
                     'record': {k: r[k] for k in ('n', 'won', 'lost', 'cost', 'pnl', 'roi', 'leagues', 'since')},
                     'open': [{k: v for k, v in x.items() if k != '_usd'} for x in op[:8]], 'combos': combos[:5],
-                    'why': f"{r['n']} settled sports bets in our leagues, {r['won'] / r['n']:.0%} won, {r['roi']:+.0%} on money staked" + (f" (positions ending since {r['since']})" if r['since'] else '')
-                    + ('. Polymarket\'s own all-time figure for this account, across all its markets, is a loss' if (b.get('allTime') or 0) < 0 else '')})
+                    'why': f"{r['n']} settled sports bets in our leagues, {r['won'] / r['n']:.0%} won, {r['roi']:+.0%} on money staked" + (f" (positions ending since {r['since']})" if r['since'] else '')})
     # consensus: the same side held by 2+ followed bettors (and who holds the other side)
     grp = defaultdict(list)
     for b, name, x in opens:
@@ -887,10 +931,10 @@ def main():
         parlays = build_parlays(lines, games) if games else []
         plays = great_plays(players)
         keys = {o['player'] for o in lines} | {p['player'] for p in plays}
-        prof = {}
+        prof, kind_of = {}, {o['player']: o['kind'] for o in lines}
         for (T, k), pl in players.items():
             if f'{T}|{k}' in keys:
-                prof[f'{T}|{k}'] = profile(pl)
+                prof[f'{T}|{k}'] = profile(pl, kind_of.get(f'{T}|{k}'))
                 st = inj.get((T, nm(pl['name'])))
                 if st:
                     prof[f'{T}|{k}']['status'] = st

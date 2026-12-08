@@ -19,7 +19,7 @@ const DAY = '2026-11-23';
 const tool = (...a) => spawnSync('python3', ['tools/fantasy2.py', ...a], { cwd: ROOT, encoding: 'utf8' });
 const FIXAB = { NY: 'NYK', GS: 'GSW', SA: 'SAS', NO: 'NOP', UTAH: 'UTA', WSH: 'WAS' }, ours = a => FIXAB[a] || a;
 const nk = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-const nm = s => nk(String(s || '').replace(/\./g, '')).replace(/-(jr|sr|ii|iii|iv)$/, '');
+const nm = s => nk(String(s || '').replace(/\./g, '')).replace(/-(jr|sr|ii|iii|iv|v)$/, '');
 const fairOf = p => p >= .5 ? -Math.round(100 * p / (1 - p)) : Math.round(100 * (1 - p) / p);
 // erf (Abramowitz-Stegun 7.1.26, |error| < 1.5e-7)
 const erf = x => { const s = Math.sign(x), a = Math.abs(x), t = 1 / (1 + .3275911 * a);
@@ -51,28 +51,47 @@ try {
   const inj = J(path.join(FXD, man.injuries)).injuries.filter(i => i.sport === 'nba');
   const status = (T, name) => (inj.find(i => i.team === T && nm(i.player) === nm(name)) || {}).status;
   check('the saved box scores are all before the day (Los Angeles day of the tip)', BX.length > 100 && BX.every(g => g.day < DAY));
-  const teamGames = new Map(), P = new Map();  // team -> [{id, day, played:Set}], 'TEAM|key' -> {name, games:[...]}
-  for (const g of [...BX].sort((a, b) => (a.day + a.date + a.id < b.day + b.date + b.id ? -1 : 1))) {
-    const abs = Object.keys(g.teams);
-    for (const [ab, rows] of Object.entries(g.rows)) {
-      const T = ours(ab), opp = ours(abs.find(x => x !== ab)), tg = { id: g.id, day: g.day, played: new Set() };
-      rows.forEach((row, i) => {
-        const k = `${T}|${nk(row[0])}`; if (!P.has(k)) P.set(k, { name: row[0], games: [] });
-        if (row.length > 2 && row[2] > 0) { P.get(k).games.push({ eid: g.id, day: g.day, opp, start: i < 5 ? 1 : 0, min: row[2], pts: row[3], reb: row[4], ast: row[5] }); tg.played.add(nk(row[0])); }
-      });
-      if (!teamGames.has(T)) teamGames.set(T, []); teamGames.get(T).push(tg);
+  const boxIndex = BX => {
+    const teamGames = new Map(), P = new Map();  // team -> [{id, day, played:Set}], 'TEAM|key' -> {name, games:[...]}
+    for (const g of [...BX].sort((a, b) => (a.day + a.date + a.id < b.day + b.date + b.id ? -1 : 1))) {
+      const abs = Object.keys(g.teams);
+      for (const [ab, rows] of Object.entries(g.rows)) {
+        const T = ours(ab), opp = ours(abs.find(x => x !== ab)), tg = { id: g.id, day: g.day, played: new Set() };
+        rows.forEach((row, i) => {
+          const k = `${T}|${nk(row[0])}`; if (!P.has(k)) P.set(k, { name: row[0], games: [] });
+          if (row.length > 2 && row[2] > 0) { P.get(k).games.push({ eid: g.id, day: g.day, opp, start: i < 5 ? 1 : 0, min: row[2], pts: row[3], reb: row[4], ast: row[5] }); tg.played.add(nk(row[0])); }
+        });
+        if (!teamGames.has(T)) teamGames.set(T, []); teamGames.get(T).push(tg);
+      }
     }
-  }
+    return { teamGames, P };
+  };
+  const { teamGames, P } = boxIndex(BX);
+  // the games a line's numbers come from: his last 15 games of its kind (bench games; a role line: starts)
+  const kindGames = (G, kind) => G.filter(g => g.start === (kind === 'role' ? 1 : 0)).slice(-15);
+  // the log a profile must hold: his last 15 games, or further back to his 15th-latest game of the kind his lines use
+  const logLen = (G, kind) => { if (!kind) return Math.min(15, G.length); const K = G.map((g, i) => [g, i]).filter(([g]) => g.start === (kind === 'role' ? 1 : 0)).slice(-15); return Math.min(G.length, Math.max(15, K.length ? G.length - K[0][1] : 0)); };
+  // next man up: his games without the starter must beat his own last-15 mean of that stat (not the minutes-scaled one)
+  // the games this season the out / doubtful regular starters missed and he played: [outs, his games]
+  const boostOf = (o, P, teamGames) => { const tg = teamGames.get(o.team) || [];
+    const outs = [...P.entries()].filter(([k, x]) => k.startsWith(o.team + '|') && k !== o.player && ['out', 'doubtful'].includes(status(o.team, x.name)) && x.games.reduce((a, g) => a + g.start, 0) >= .5 * tg.length);
+    const missed = new Set(tg.filter(t => outs.some(([k]) => !t.played.has(k.split('|')[1]))).map(t => t.id));
+    return { outs, bg: P.get(o.player).games.filter(g => missed.has(g.eid)) }; };
+  const nextmanBad = (F, P, teamGames) => { const byIdN = new Map(F.lines.map(o => [o.id, o])), Pz = F.parlays.find(x => x.id === 'f2-nextman'); if (!Pz) return [];
+    return Pz.legs.map(id => byIdN.get(id)).filter(o => { const v = kindGames(P.get(o.player).games, o.kind).map(g => val(g, o.stat)), bv = boostOf(o, P, teamGames).bg.map(g => val(g, o.stat));
+      return !o.boost || bv.length < 3 || !(mean(bv) > mean(v)); }).map(o => o.id); };
   check('asOf is the last box-score day of the slate\'s teams', F.asOf === [...teamGames.values()].flat().map(t => t.day).sort().pop());
   // first 5 rows = starts: every profile's games, starts and last 15 games match
   let profBad = [];
+  const kindOf = new Map(F.lines.map(o => [o.player, o.kind]));
   for (const [k, pr] of Object.entries(F.players)) {
     const me = P.get(k); if (!me) { profBad.push(k + ' missing'); continue; }
-    const G = me.games, last = G.slice(-15).map(g => [g.day, g.opp, g.start, Math.round(g.min), Math.round(g.pts), Math.round(g.reb), Math.round(g.ast)]);
+    const G = me.games, last = G.slice(-logLen(G, kindOf.get(k))).map(g => [g.day, g.opp, g.start, Math.round(g.min), Math.round(g.pts), Math.round(g.reb), Math.round(g.ast)]);
     if (pr.gp !== G.length || pr.starts !== G.reduce((a, g) => a + g.start, 0) || JSON.stringify(pr.log.map(x => [x[0], x[1], x[3], x[4], x[5], x[6], x[7]])) !== JSON.stringify(last)) profBad.push(k);
     if (pr.log.some(x => x[0] >= DAY)) profBad.push(k + ' has a game on or after the day');
   }
-  check('bench detection: every profile\'s games, starts (first 5 rows of his team) and last 15 games match the box scores', !profBad.length, profBad.slice(0, 5).join(', '));
+  check('bench detection: every profile\'s games, starts (first 5 rows of his team) and last games match the box scores', !profBad.length, profBad.slice(0, 5).join(', '));
+  check('a profile\'s log reaches back past 15 games when his last 15 bench games need it', Object.entries(F.players).some(([k, pr]) => pr.log.length > 15 && kindOf.get(k) === 'bench'));
 
   // ---------- lines ----------
   const L = F.lines, byId = new Map(L.map(o => [o.id, o]));
@@ -100,9 +119,7 @@ try {
     const ratio = last5 < .85 * mavg ? last5 / mavg : 1;
     let mm = mean(v) * ratio;
     if (o.boost) {
-      const outs = [...P.entries()].filter(([k, x]) => k.startsWith(o.team + '|') && k !== o.player && ['out', 'doubtful'].includes(status(o.team, x.name)) && x.games.reduce((a, g) => a + g.start, 0) >= .5 * tg.length);
-      const missed = new Set(tg.filter(t => outs.some(([k]) => !t.played.has(k.split('|')[1]))).map(t => t.id));
-      const bg = G.filter(g => missed.has(g.eid)), bv = bg.map(g => val(g, o.stat));
+      const { outs, bg } = boostOf(o, P, teamGames), bv = bg.map(g => val(g, o.stat));
       if (o.kind !== 'bench' || bg.length < 3 || o.boost.n !== bg.length || Math.abs(o.boost.avg - mean(bv)) > .051 || o.boost.hits[0] !== cnt(bv) || o.boost.hits[1] !== bg.length ||
           JSON.stringify([...o.boost.out].sort()) !== JSON.stringify(outs.map(([, x]) => x.name).sort())) boostBad.push(o.id);
       const w = bg.length / (bg.length + 5); mm = mm * (1 - w) + w * mean(bv);
@@ -113,6 +130,11 @@ try {
     if (o.fair !== fairOf(o.p)) fairBad.push(o.id);
     if (o.sneaky && !(o.hits.l10[0] >= 8 && o.hits.l10[1] <= 10 && o.p >= .7)) sneakBad.push(o.id);
   }
+  // the 500,000 runs replay the log's last 15 games of the line's kind: the same games as L15
+  const COLS = { pts: [5], reb: [6], ast: [7], pra: [5, 6, 7], pr: [5, 6] };
+  const logBad = L.filter(o => { const rows = F.players[o.player].log.filter(r => r[4] > 0 && r[3] === (o.kind === 'role' ? 1 : 0)).slice(-15);
+    return rows.length !== o.hits.l15[1] || rows.filter(r => COLS[o.stat].reduce((a, c) => a + r[c], 0) >= o.line).length !== o.hits.l15[0]; }).map(o => o.id);
+  check('every line\'s profile log holds the games behind its L15 (what the 500,000 runs replay)', !logBad.length, logBad.slice(0, 5).join(', '));
   check('every line\'s player is a real candidate: bench (8+ bench games, 70%+, last 3 off the bench) or role, played in his team\'s last game, not out / doubtful, questionable marked', !candBad.length, candBad.slice(0, 5).join(', '));
   check('hit counts (last 10, last 15, bench season, season) recomputed from the box scores', !hitBad.length, hitBad.slice(0, 5).join(', '));
   check('minutes (average, low, high) recomputed from the box scores', !minBad.length, minBad.slice(0, 5).join(', '));
@@ -143,6 +165,7 @@ try {
     if (!/independent/.test(Pz.why)) parBad.push(Pz.id + ' why');
   }
   check('parlays: active sneaky bench lines, one per player, no two teammates on one stat, at most 2 a game, p the product, fair odds of p', !parBad.length && F.parlays.length === 3, parBad.join('; '));
+  check('Next man up: every leg\'s games without the starter beat his own last-15 average of that stat', !nextmanBad(F, P, teamGames).length, nextmanBad(F, P, teamGames).join(', '));
   const b3 = F.parlays.find(Pz => Pz.id === 'f2-bench3'), g3 = b3.legs.map(id => byId.get(id).game);
   check('different games first: the 3-leg bench parlay uses 3 games on a 10-game slate', new Set(g3).size === 3);
 
@@ -158,13 +181,16 @@ try {
     (p.tags.includes('season high') === (P.get(p.player).games.length >= 5 && p.pts >= Math.max(...P.get(p.player).games.map(g => g.pts))))));
 
   // ---------- bettors ----------
-  const PMX = J(path.join(FXD, 'polymarket.json')), PM = 'https://data-api.polymarket.com/v2/';
+  const PMX = J(path.join(FXD, 'polymarket.json')), PMX0 = PMX, PM = 'https://data-api.polymarket.com/v2/';
   const LG = new Set(['nba', 'nfl', 'cfb', 'nhl', 'ufc', 'epl', 'lal', 'sea', 'bun', 'fl1', 'ucl', 'uel', 'mls', 'mex', 'ere', 'por']);
   const lg = s => LG.has(String(s || '').split('-')[0]);
-  check('exclusions applied: 1 market maker, 1 with few bets, 1 losing, 1 mostly other markets, 1 that couldn\'t be read',
-    JSON.stringify(F.excluded) === JSON.stringify({ marketMakers: 1, fewBets: 1, losing: 1, otherSports: 1, unread: 1 }), JSON.stringify(F.excluded));
+  check('exclusions applied: 2 market makers / high-volume traders, 1 with few bets, 2 losing (overall, in our leagues), 1 mostly other markets, 1 that couldn\'t be read',
+    JSON.stringify(F.excluded) === JSON.stringify({ marketMakers: 2, fewBets: 1, losing: 2, otherSports: 1, unread: 1 }), JSON.stringify(F.excluded));
   const W = n => '0x' + 'f2'.repeat(19) + n;
-  check('the market maker, the few-bets, losing and other-markets accounts are not followed', !F.bettors.some(b => ['01', '02', '03', '04', '08'].some(n => b.wallet === W(n))));
+  check('the market maker, the few-bets, losing, other-markets and overall-losing accounts are not followed', !F.bettors.some(b => ['01', '02', '03', '04', '08', '09', '10'].some(n => b.wallet === W(n))));
+  const allTime = w => ((PMX0[`https://data-api.polymarket.com/v2/user-stats?user=${w}`] || {}).data || {}).all_time_pnl || {};
+  check('an account losing money across all of Polymarket is never followed, however high its volume (the -$3.4M / $267M case is a high-volume trader)',
+    F.bettors.every(b => allTime(b.wallet).realized_pnl > 0 && allTime(b.wallet).volume_usdc <= 40 * allTime(b.wallet).realized_pnl) && allTime(W('10')).realized_pnl < 0 && allTime(W('09')).realized_pnl < 0);
   // records recomputed from the saved positions
   let recBad = [];
   for (const b of F.bettors) {
@@ -194,7 +220,7 @@ try {
   check('combos: only a backed ("Yes") Polymarket parlay with every leg in our leagues', A.combos.length === 1 && A.combos[0].legs.length === 3 && BUCKETS.includes(A.combos[0].stake) && F.bettors.filter(b => b !== A).every(b => !b.combos.length));
   const cp = F.copy[0];
   check('copy: the same side held by 2+ followed bettors, with who holds the other side', F.copy.length === 1 && cp.outcome === 'Grizzlies' && cp.holders.join() === ['0xf2f2…f205', 'fixture-sharp-b'].join() && cp.against.join() === 'fixture-sharp-c' && cp.gid === 'nba-CHA-MEM-2026-11-24');
-  check('a bettor whose all-time Polymarket figure is a loss says so', A.why.includes('is a loss'));
+  check('no followed bettor\'s reasons mention an all-time loss (those accounts are left out)', F.bettors.every(b => !/is a loss/.test(b.why)));
 
   // ---------- tracked picks ----------
   const T = F.tracked, tp = T.picks;
@@ -234,8 +260,117 @@ try {
     r4.status === 0 && JSON.stringify(F4.lines) === JSON.stringify(F.lines) && JSON.stringify(F4.parlays) === JSON.stringify(F.parlays) && JSON.stringify(F4.games) === JSON.stringify(F.games) &&
     F4.notes.some(n => /ESPN's scoreboard couldn't be read/.test(n)));
 
-  // ---------- recs.mjs: saved and graded (a copy of recs.json, saved ESPN summaries, no network) ----------
   const sums = Object.fromEntries(fs.readdirSync(path.join(FXD, 'grade')).filter(f => f.startsWith('summary-')).map(f => [f.slice(8, -5), J(path.join(FXD, 'grade', f))]));
+  // ---------- inputs changed on purpose (temp copies of the fixtures) ----------
+  const fxCopy = (name, boxes, injuries) => { const D = path.join(TMP, name); fs.mkdirSync(D);
+    fs.writeFileSync(path.join(D, 'boxes.json'), JSON.stringify(boxes));
+    const injP = path.join(D, 'injuries.json'); fs.writeFileSync(injP, JSON.stringify(injuries));
+    fs.writeFileSync(path.join(D, 'manifest.json'), JSON.stringify({ day: DAY, injuries: injP, feed: path.join(FXD, man.feed), prev: path.join(FXD, man.prev) }));
+    for (const f of ['espn.json', 'polymarket.json']) fs.copyFileSync(path.join(FXD, f), path.join(D, f));
+    return D; };
+  const INJ0 = J(path.join(FXD, man.injuries));
+  {
+    // next man up with his minutes down: Sandro Mamukelashvili averaged 9.0 points in the games the starter missed, under his
+    // own 10.1, but above his minutes-scaled mean once his last 5 bench games are cut to 55% of their minutes
+    const B2 = J(path.join(FXD, 'boxes.json')), who = 'Sandro Mamukelashvili';
+    const rows = B2.games.slice().sort((a, b) => (a.day + a.date + a.id < b.day + b.date + b.id ? -1 : 1)).flatMap(g => Object.values(g.rows).flatMap(rs => rs.filter((r, i) => r[0] === who && i >= 5 && r.length > 2 && r[2] > 0)));
+    rows.slice(-5).forEach(r => { r[2] = Math.round(r[2] * 0.55); });
+    const D = fxCopy('minsdown', B2, INJ0), O = path.join(TMP, 'minsdown.json'), rr = tool('--offline', '--fixtures', D, '--day', DAY, '--out', O), M = J(O);
+    const { teamGames: tg2, P: P2 } = boxIndex(B2.games), sp = M.lines.find(o => o.name === who && o.stat === 'pts' && o.sneaky);
+    const v = sp ? kindGames(P2.get(sp.player).games, 'bench').map(g => g.pts) : [];
+    check('next man up, minutes down: his points line has a boost below his own average and the minutes note', rr.status === 0 && !!sp && sp.boost && sp.boost.avg < mean(v) && sp.why.some(w => /Minutes down lately/.test(w)), sp ? `${sp.id} boost ${sp.boost && sp.boost.avg} vs ${mean(v).toFixed(2)}` : 'no line');
+    const nmP = M.parlays.find(x => x.id === 'f2-nextman');
+    check('next man up, minutes down: that line stays out of the Next man up parlay, and every leg there beat his own average', !!nmP && !nmP.legs.includes(sp && sp.id) && !nextmanBad(M, P2, tg2).length, nmP ? nmP.legs.join(', ') : 'no parlay');
+  }
+  {
+    // the injury report spells a name without the dots the box score has (K.J. / KJ): still the same player, so he is out
+    const B3 = JSON.parse(fs.readFileSync(path.join(FXD, 'boxes.json'), 'utf8').replaceAll('"Keaton Wagler"', '"K.J. Wagler"'));
+    const D = fxCopy('dots', B3, { ...INJ0, injuries: [...INJ0.injuries, { sport: 'nba', team: 'LAC', player: 'KJ Wagler', status: 'out' }] });
+    const O = path.join(TMP, 'dots.json'), rr = tool('--offline', '--fixtures', D, '--day', DAY, '--out', O), M = J(O);
+    check('injury names match without their dots (box score "K.J. Wagler", report "KJ Wagler" out): no line, no parlay leg, said in the notes',
+      rr.status === 0 && F.lines.some(o => o.name === 'Keaton Wagler') && !M.lines.some(o => /Wagler/.test(o.name)) && !M.parlays.some(Pz => Pz.legs.some(id => /wagler/.test(id))) && M.notes.some(n => /out or doubtful/.test(n)), (rr.stderr || '').slice(-200));
+  }
+  {
+    // names across sources, the Retry-After header (seconds or an HTTP date: a date used to crash the run) and a host that
+    // keeps failing (given up on for the rest of the run, so its section is kept from the last file)
+    const py = `
+import importlib.util, json, email.message, urllib.error
+from datetime import datetime, timezone, timedelta
+from email.utils import format_datetime
+spec = importlib.util.spec_from_file_location('f2', 'tools/fantasy2.py'); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+now = datetime.now(timezone.utc); out = {}
+out['nm'] = [m.nm(x) for x in ('P.J. Washington', 'PJ Washington', 'T.J. McConnell', 'TJ McConnell', 'Gary Trent Jr.', 'Gary Trent', 'Jimmy Butler III', 'Jimmy Butler')]
+out['ra'] = [m.retry_after('7'), m.retry_after(None), m.retry_after('soon'), m.retry_after(format_datetime(now + timedelta(seconds=12), usegmt=True)), m.retry_after(format_datetime(now - timedelta(minutes=5), usegmt=True)), m.retry_after('3600')]
+calls, waits = [], []
+def urlopen(req, timeout=None):
+    calls.append(req.full_url)
+    if 'polymarket' in req.full_url:
+        h = email.message.Message(); h['Retry-After'] = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=9), usegmt=True)
+        raise urllib.error.HTTPError(req.full_url, 429, 'Too Many Requests', h, None)
+    raise TimeoutError('timed out')
+m.urllib.request.urlopen = urlopen; m.time.sleep = lambda s: waits.append(s)
+try:
+    out['r429'] = m.net.get('https://data-api.polymarket.com/v2/leaderboard?time_period=month'); out['n429'] = len(calls); out['w429'] = waits[:3]
+except Exception as e:
+    out['err'] = repr(e)
+calls.clear()
+for i in range(m.Net.GIVE_UP + 3):
+    m.net.get(f'https://site.api.espn.com/x?{i}')
+out['downCalls'] = len(calls); out['giveUp'] = m.Net.GIVE_UP
+print(json.dumps(out))`;
+    const rr = spawnSync('python3', ['-I', '-c', py], { cwd: ROOT, encoding: 'utf8' }), o = rr.status === 0 ? JSON.parse(rr.stdout) : {};
+    check('names match across sources: dots and suffixes (P.J. = PJ, T.J. = TJ, Jr. / III dropped)', !!o.nm && o.nm[0] === o.nm[1] && o.nm[2] === o.nm[3] && o.nm[4] === o.nm[5] && o.nm[6] === o.nm[7], JSON.stringify(o.nm) + (rr.stderr || '').slice(-300));
+    check('Retry-After: seconds or an HTTP date, 5 s when unreadable, kept within 0-30 s', !!o.ra && o.ra[0] === 7 && o.ra[1] === 5 && o.ra[2] === 5 && o.ra[3] > 9 && o.ra[3] <= 12 && o.ra[4] === 0 && o.ra[5] === 30, JSON.stringify(o.ra));
+    check('a 429 with a date Retry-After no longer crashes the run: 3 tries, waits as asked, then gives up on that read', !o.err && o.r429 === null && o.n429 === 3 && o.w429.every(w => w > 6 && w <= 9), o.err || JSON.stringify(o.w429));
+    check('a host that keeps failing is given up on for the rest of the run (bounded time)', o.downCalls === o.giveUp * 3, `${o.downCalls} requests`);
+  }
+  {
+    // the box scores the tool writes into the shared cache (.work/box/nba) are exactly tools/leg_pairs.py's format: its own
+    // extract() (loaded from its source, with saved ESPN summaries in place of the network) gives the same bytes. A replayed
+    // run (--offline --replay: the 2026-11-23 scoreboard and six summaries) writes them into a temp --cache with the day index.
+    const SB = J(path.join(FXD, 'grade', 'scoreboard-20261123.json')), E = 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/';
+    const RP = { [`${E}scoreboard?dates=20261123`]: SB };
+    for (const id of Object.keys(sums)) RP[`${E}summary?event=${id}`] = sums[id];
+    const RPF = path.join(TMP, 'replay.json'); fs.writeFileSync(RPF, JSON.stringify(RP));
+    const CD = path.join(TMP, 'cache'); fs.mkdirSync(CD);
+    const done = []; for (let t = Date.parse('2026-10-20T12:00:00Z'); t <= Date.parse('2026-11-22T12:00:00Z'); t += 864e5) done.push(new Date(t).toISOString().slice(0, 10));
+    fs.writeFileSync(path.join(CD, 'nba-days.json'), JSON.stringify({ ev: {}, done }));
+    const O = path.join(TMP, 'replay-out.json');
+    const rr = tool('--offline', '--replay', RPF, '--cache', CD, '--day', '2026-11-24', '--feed', path.join(FXD, man.feed), '--injuries', path.join(FXD, man.injuries), '--prev', path.join(TMP, 'none.json'), '--out', O);
+    const written = fs.existsSync(path.join(CD, 'nba')) ? fs.readdirSync(path.join(CD, 'nba')).sort() : [];
+    const IDX = J(path.join(CD, 'nba-days.json'));
+    check('a replayed run writes the box scores it lacked into the cache, one file per game, and indexes the day', rr.status === 0 && written.join() === Object.keys(sums).sort().map(id => id + '.json').join() &&
+      SB.events.every(e => IDX.ev[e.id] === e.date) && IDX.done.includes('2026-11-23'), written.join() + ' ' + (rr.stderr || '').slice(-300));
+    const py = `
+import ast, json, os, sys, re
+from collections import defaultdict
+src = ast.parse(open('tools/leg_pairs.py').read())
+ns = {'defaultdict': defaultdict, 're': re, 'API': ''}
+keep = [n for n in src.body if (isinstance(n, ast.FunctionDef) and n.name == 'extract') or (isinstance(n, ast.Assign) and any(getattr(t, 'id', '') == 'num' for t in n.targets))]
+exec(compile(ast.Module(body=keep, type_ignores=[]), 'leg_pairs.py', 'exec'), ns)
+import importlib.util
+spec = importlib.util.spec_from_file_location('f2', 'tools/fantasy2.py'); f2 = importlib.util.module_from_spec(spec); spec.loader.exec_module(f2)
+G = os.environ['F2_GRADE']; CD = os.environ['F2_CACHE']; SB = json.load(open(os.path.join(G, 'scoreboard-20261123.json')))
+dates = {e['id']: e['date'][:10] for e in SB['events']}
+out = {}
+for f in sorted(os.listdir(G)):
+    if not f.startswith('summary-'):
+        continue
+    eid = f[8:-5]; S = json.load(open(os.path.join(G, f))); ns['get'] = lambda url, S=S: S
+    lp = json.dumps(ns['extract']('nba', 'basketball/nba', eid, dates[eid]), separators=(',', ':'))
+    me = json.dumps(f2.extract_nba(S, eid, dates[eid]), separators=(',', ':'))
+    cached = open(os.path.join(CD, 'nba', eid + '.json')).read() if os.path.exists(os.path.join(CD, 'nba', eid + '.json')) else None
+    order = [a['athlete']['displayName'] for side in S['boxscore']['players'] for a in side['statistics'][0]['athletes'] if a.get('stats') and str(a['stats'][0]) not in ('', '0', '--')]
+    out[eid] = {'same': lp == me, 'cache': cached == lp, 'order': [p['name'] for p in json.loads(lp)['players']] == order, 'n': len(json.loads(lp)['players'])}
+print(json.dumps(out))`;
+    const rp = spawnSync('python3', ['-I', '-c', py], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, F2_GRADE: path.join(FXD, 'grade'), F2_CACHE: CD } });
+    const X = rp.status === 0 ? JSON.parse(rp.stdout) : {};
+    check('the NBA box-score format matches tools/leg_pairs.py\'s extract() byte for byte on 6 saved ESPN summaries, rows in ESPN\'s order (starters first)',
+      Object.keys(X).length === 6 && Object.values(X).every(x => x.same && x.order && x.n >= 16), JSON.stringify(X) + (rp.stderr || '').slice(-300));
+    check('the cache files the replayed run wrote are those same bytes', Object.keys(X).length === 6 && Object.values(X).every(x => x.cache), JSON.stringify(X));
+  }
+
+  // ---------- recs.mjs: saved and graded (a copy of recs.json, saved ESPN summaries, no network) ----------
   const lineOf = (box, name) => { for (const side of box.boxscore.players) { const st = side.statistics[0], lab = st.labels;
     for (const a of st.athletes) if (nk(a.athlete.displayName) === nk(name) && a.stats.length) return { pts: +a.stats[lab.indexOf('PTS')], reb: +a.stats[lab.indexOf('REB')], ast: +a.stats[lab.indexOf('AST')] }; } return null; };
   check('nbaStat sums pra and pr', nbaStat({ pts: 12, reb: 7, ast: 3 }, 'pra') === 22 && nbaStat({ pts: 12, reb: 7, ast: 3 }, 'pr') === 19 && nbaStat({ pts: 12, reb: 7, ast: 3 }, 'reb') === 7 && nbaStat({ pts: 12 }, 'pra') === null && nbaStat({ pts: 1, reb: 1, ast: 1 }, 'blk') === null);

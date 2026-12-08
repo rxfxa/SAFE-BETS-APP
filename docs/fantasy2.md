@@ -108,6 +108,16 @@ WSH→WAS), the same map tools/recs.mjs uses to grade.
 }
 ```
 
+Fields the tool also writes and the tab reads (beyond the shape above):
+- `lines[]`: `sneaky` (true on each player's sneaky line per stat; the tab works it out by the rule below when it is absent),
+  `status` (questionable / day-to-day: marked, never in a parlay), `hits.season` (all games), `hits.bench` (null on role
+  lines), `boost.hits`.
+- `players[k].status` (the injury report's status; a player can be listed `out` when he is in `plays` only).
+- `bettors[].record.since` (the first settled position counted, when the pages were cut); open and tracked picks also carry
+  `cond`, `oi`, `league`, `end`, `url`; `copy[]` carries `against` and `end`; combo legs carry `url`.
+- `excluded.unread`: leaderboard names whose records couldn't be read (only when nonzero).
+- Leg keys in recs.json: `P:<namekey>-<stat>~<gid>:<line>`, where the gid may be `espn:<id>` (split on the last `:`).
+
 ## Rules
 
 **Bench candidates** (teams playing on `day`):
@@ -117,7 +127,8 @@ WSH→WAS), the same map tools/recs.mjs uses to grade.
 - `kind: 'role'` lines: players who start but average under 26 minutes, for the off-the-books table only.
 
 **Lines**: whole-number ladders `pts 4-25, reb 2-12, ast 1-10, pra 6-35, pr 5-30`; for each player and stat keep the lines
-whose estimate is 0.55-0.95 (the table) and mark the best "sneaky" line: the highest line with l10 hits 8+ of 10 and p 0.70+.
+whose estimate is 0.55-0.95 (the table) and mark the best "sneaky" line: the highest line with l10 hits 8+ of 10 and p 0.70+
+(8 or more hits, so a player with only 8 or 9 games in the window needs 8 of them).
 Minimum meaningful lines: pts 4+, reb 2+, ast 2+, pra 8+, pr 6+.
 
 **Estimate p** (documented in the tool's docstring, never presented as certain):
@@ -147,7 +158,7 @@ tags: "season high" (his season-high points), "off the bench", "double-double", 
 - a candidate's record = his settled positions (CLOSED / REDEEMABLE / REDEEMABLE_LOST) on markets in our leagues (NBA, NFL,
   college football, NHL, soccer leagues the app covers, UFC), from slugs / titles; won = realized profit > 0 (or resolved at 1);
   `roi` = profit / money staked;
-- left out (counted in `excluded`): market makers (more than 5,000 trades, or volume more than 40x their profit, or rebates
+- left out (counted in `excluded`): market makers or high-volume traders (more than 5,000 trades, or volume more than 40x their profit, or rebates
   over a third of their profit), fewer than 30 settled bets in our leagues, roi under 3%, or mostly other markets;
 - keep up to 12, best roi first among those with 50+ settled bets, then the rest;
 - `name`: their public username; a default wallet-style username ("0x...-<digits>") shows as a short wallet "0x2c33…0563";
@@ -194,6 +205,7 @@ the usual blurred preview (tiers.js handles that by NEED).
   scores, `asOf` < `day`, no out / doubtful player in a parlay, parlay rules (one per player, ≤ 2 a game, no two teammates on
   one stat), p in (0,1) and fair odds consistent with p, bettors' exclusions applied, names / profile links present, stakes
   bucketed, tracked picks carried over and settled, no secrets.
-- tests/fantasy2.test.mjs (harness, 390 and 1280 px): the tab renders each view from the fixture, swap keeps the rules and
+- tests/fantasy2.test.mjs (harness, 390 and 1280 px), on the tool's own offline output (the tool test keeps it byte for
+  byte; a hostile copy covers escaping and unsafe links, and recs.mjs grades it into Past Slips): the tab renders each view from the fixture, swap keeps the rules and
   undo works, the 500,000-run sim is repeatable and close to the product for independent legs, save adds to My Parlays,
   links are safe, the load failure state, no horizontal scroll, no console errors, tiers: Free sees the preview.

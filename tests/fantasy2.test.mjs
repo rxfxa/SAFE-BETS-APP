@@ -12,6 +12,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { open, check, done, FX, ROOT } from './lib/harness.mjs';
 
 // the fixture: tools/fantasy2.py --offline --fixtures tests/fixtures/f2 --day 2026-11-23 (also pinned in tests/engine.test.mjs)
@@ -85,16 +87,29 @@ const out = byId.get(before[1]);
 check('⇄ opens 3+ substitutes, focus stays on the button', t.rows.length >= 3 && t.exp === 'true' && t.focus === `${P0}|1`, `${t.rows.length} rows`);
 check('every substitute keeps the parlay rules', t.rows.every(id => { const n = before.slice(); n[1] = id; return rules(n, P0); }), t.rows.join(','));
 check('substitutes are of about the same chance (within 15 points)', t.rows.every(id => Math.abs(byId.get(id).p - out.p) <= 0.15), t.rows.map(id => byId.get(id).p).join(','));
+// Open in builder, checked against an oracle of the test's own (not fantasy2.js's builderLegs): a leg can go to the builder when
+// its game is in the pinned feed (tests/fixtures/data-2026-11-23.json), not started at the fixed clock, not final or void, and the
+// engine's player list (SB.DATA.players: props.json + nbaroles.json rows, read raw) has a pts / reb / ast row for that game, stat,
+// team and player (names keyed here: accents dropped, lower case, other characters to dashes). The slip key is P:<that row's id>:<line>.
+const FEED = new Map(JSON.parse(FX('data-2026-11-23.json')).games.map(g => [g.id, g]));
+const CLOCK = Date.parse('2026-11-23T12:00:00Z');
+const keyName = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const ROWS = await page.evaluate(gids => SB.DATA.players.filter(p => p && gids.includes(p.gid)).map(p => ({ id: p.id, gid: p.gid, stat: p.stat, team: p.team, name: p.name })), [...new Set(F.lines.map(L => L.gid).filter(Boolean))]);
+const feedOpen = gid => { const g = FEED.get(gid); return !!g && Date.parse(g.start) > CLOCK && g.status !== 'closed' && !/^(postponed|cancel+ed|suspended|abandoned|void)$/i.test(g.status || ''); };
+const rowOf = L => ['pts', 'reb', 'ast'].includes(L.stat) && feedOpen(L.gid) ? ROWS.find(r => r.gid === L.gid && r.stat === L.stat && r.team === L.team && keyName(r.name) === keyName(L.name)) || null : null;
+const slipOf = ids => { const L = ids.map(id => byId.get(id)), R = L.map(x => x && rowOf(x)); return R.length && R.every(Boolean) ? R.map((r, i) => `P:${r.id}:${L[i].line}`) : null; };
+check('oracle: the pinned feed has fantasy2 lines the builder can take and lines it can\'t (both cases are tested)', F.lines.some(L => rowOf(L)) && F.lines.some(L => !rowOf(L)) && F.lines.some(L => FEED.has(L.gid) && !rowOf(L)), `${F.lines.filter(L => rowOf(L)).length} of ${F.lines.length}`);
 // prefer a substitute the engine prices (a player of the feed's own prop list), so the card can reach Open in builder
-const onEngine = id => page.evaluate(x => !!__f2.builderLegs([x]), id);
-const pickOf = rows => page.evaluate(r => r.find(x => __f2.builderLegs([x])) || r[0], rows);
+const onEngine = id => !!rowOf(byId.get(id));
+const pickOf = rows => rows.find(onEngine) || rows[0];
 const pick = await pickOf(t.rows);
 await page.click(`[data-f2-pick="${P0}|1|${pick}"]`);
 const cardState = id => page.evaluate(id => ({ cur: __f2.cur(id), odds: document.querySelector(`[data-f2-card="${id}"] .f2-odds b`).textContent, undo: !!document.querySelector(`[data-f2-undo="${id}"]`), build: !!document.querySelector(`[data-f2-build="${id}"]`), canBuild: !!__f2.builderLegs(__f2.cur(id)), why: document.querySelector(`[data-f2-card="${id}"] > .why`).textContent }), id);
 t = await cardState(P0);
 const after = before.slice(); after[1] = pick;
 check('picking a substitute replaces that leg and reprices the card', JSON.stringify(t.cur) === JSON.stringify(after) && t.odds === pct(after.reduce((a, id) => a * byId.get(id).p, 1)) && /Swapped by you/.test(t.why), `${t.odds} ${t.cur.join(',')}`);
-check('Open in builder shows exactly when every leg is on a feed game the engine prices', t.build === t.canBuild, JSON.stringify(t));
+check('Open in builder shows exactly when every leg is on a feed game the engine prices (the test\'s own oracle)', t.build === !!slipOf(t.cur) && t.canBuild === t.build, JSON.stringify(t));
+check('every card: the builder button follows the oracle', (await page.evaluate(() => __f2.data.parlays.map(P => ({ cur: __f2.cur(P.id), shown: !!document.querySelector(`[data-f2-build="${P.id}"]`) })))).every(c => c.shown === !!slipOf(c.cur)));
 // swap each other leg the engine doesn't price for one it does: then every leg is on a feed game the engine prices
 let nSwaps = 1;
 for (let i = 0; i < after.length; i++) {
@@ -110,11 +125,11 @@ check('with every leg on a feed game the engine prices, the card offers Open in 
 if (t.build) {
   await page.click(`[data-f2-build="${P0}"]`);
   const s = await page.evaluate(() => SB.slip.map(L => L.key));
-  check('Open in builder puts the legs in the slip as player legs', s.length === after.length && s.every(k => /^P:.+:\d+$/.test(k)), s.join(','));
+  check('Open in builder puts exactly the oracle\'s legs in the slip (P:<the engine row id>:<line>, in card order)', JSON.stringify(s) === JSON.stringify(slipOf(after)), `${s.join(',')} vs ${(slipOf(after) || []).join(',')}`);
   await page.evaluate(() => { SB.closeSheet(); SB.setSlip([]); });
 }
-const noBuild = await page.evaluate(() => __f2.data.parlays.filter(P => !document.querySelector(`[data-f2-build="${P.id}"]`)).every(P => !__f2.builderLegs(__f2.cur(P.id))));
-check('no builder button on a card with a leg off the feed or unknown to the engine', noBuild);
+const shownNow = await page.evaluate(() => __f2.data.parlays.map(P => ({ cur: __f2.cur(P.id), shown: !!document.querySelector(`[data-f2-build="${P.id}"]`) })));
+check('no builder button on a card with a leg off the feed or unknown to the engine (the oracle), and a button on every card it allows', shownNow.every(c => c.shown === !!slipOf(c.cur)) && shownNow.some(c => !c.shown), JSON.stringify(shownNow.map(c => c.shown)));
 // kept for the day: a reload brings the swap back
 await page.reload(); await page.waitForFunction(() => window.SB && SB.firstRender, null, { timeout: 30000 });
 await page.evaluate(() => SB.goTab('fantasy2', {})); await page.waitForSelector('.f2-root[data-f2-state="ok"]', { timeout: 15000 });
@@ -128,10 +143,18 @@ if (nm) {
 }
 
 // 🎲 500,000 runs: chunked, seeded (repeatable), each leg = his own bench games, the parlay close to the legs multiplied
-await page.click(`[data-f2-sim="${P0}"]`);
-const mid = await page.evaluate(id => ({ done: __f2.sims[id] && __f2.sims[id].done, n: __f2.sims[id] && __f2.sims[id].n, btn: document.querySelector(`[data-f2-sim="${id}"]`).disabled }), P0);
-check('the runs go in chunks (the page keeps responding while they run)', mid.done === false && mid.n < 500000 && mid.btn, JSON.stringify(mid));
+await page.focus(`[data-f2-sim="${P0}"]`);
+await page.keyboard.press('Enter');
+const mid = await page.evaluate(id => { const b = document.querySelector(`[data-f2-sim="${id}"]`), lv = document.querySelector(`[data-f2-simlive="${id}"]`);
+  return { done: __f2.sims[id] && __f2.sims[id].done, n: __f2.sims[id] && __f2.sims[id].n, busy: b.getAttribute('aria-disabled'), dis: b.disabled, focus: document.activeElement === b, live: lv && lv.getAttribute('role') + '|' + lv.getAttribute('aria-live') + '|' + lv.textContent,
+    inner: document.querySelectorAll(`[data-f2-simout="${id}"] [role="status"]`).length }; }, P0);
+check('the runs go in chunks (the page keeps responding while they run); the button is aria-disabled, not disabled, so keyboard focus stays on it', mid.done === false && mid.n < 500000 && mid.busy === 'true' && !mid.dis && mid.focus, JSON.stringify(mid));
+check('the runs are announced once from a polite live region on the card (not every 50,000-run step)', mid.live === 'status|polite|Running 500,000 runs…' && mid.inner === 0, JSON.stringify(mid));
+await page.keyboard.press('Enter');
+check('pressing the busy button again doesn\'t restart the runs', await page.evaluate(id => __f2.sims[id].n > 0, P0));
 await page.waitForFunction(id => __f2.sims[id] && __f2.sims[id].done, P0, { timeout: 30000 });
+const endSim = await page.evaluate(id => { const b = document.querySelector(`[data-f2-sim="${id}"]`); return { focus: document.activeElement === b, busy: b.getAttribute('aria-disabled'), txt: b.textContent, live: document.querySelector(`[data-f2-simlive="${id}"]`).textContent }; }, P0);
+check('when the runs finish: focus still on the button, the result announced', endSim.focus && endSim.busy === 'false' && /Run again/.test(endSim.txt) && /^500,000 runs done: \d+\.\d% hit every leg \(our estimate \d+%\)\.$/.test(endSim.live), JSON.stringify(endSim));
 const s1 = await page.evaluate(id => { const S = __f2.sims[id]; return { n: S.n, hits: S.hits, leg: S.leg.slice(), txt: document.querySelector(`[data-f2-simout="${id}"]`).innerText }; }, P0);
 const s2 = await page.evaluate(id => __f2.runSim(id).then(S => ({ n: S.n, hits: S.hits, leg: S.leg.slice() })), P0);
 check('500,000 runs, and the same numbers again (seeded)', s1.n === 500000 && s2.n === 500000 && s1.hits === s2.hits && JSON.stringify(s1.leg) === JSON.stringify(s2.leg), `${s1.hits} vs ${s2.hits}`);
@@ -147,6 +170,9 @@ t = await page.evaluate(() => SB.savedParlays[SB.savedParlays.length - 1]);
 const g0 = id => F.games.find(g => g.espn === byId.get(id).game);
 check('Save adds the parlay to My Parlays: custom legs with the game\'s teams and start', (await page.evaluate(() => SB.savedParlays.length)) === n0 + 1 && t.legs.length === before.length && t.legs.every((L, i) => L.custom === true && L.key === 'F2:' + before[i] && L.home === g0(before[i]).home && L.away === g0(before[i]).away && L.start === g0(before[i]).start && L.sport === 'nba' && Math.abs(L.p1 - byId.get(before[i]).p) < 1e-9 && (L.gid === (byId.get(before[i]).gid || 'x-f2-' + byId.get(before[i]).game)))
   && Math.abs(t.p - before.reduce((a, id) => a * byId.get(id).p, 1)) < 1e-9 && t.tab === 'fantasy2', JSON.stringify(t).slice(0, 300));
+check('saved legs carry the player (name, team, stat, line), so Chat can grade them from box scores', t.legs.every((L, i) => { const x = byId.get(before[i]); return L.player && L.player.name === x.name && L.player.team === x.team && L.player.stat === x.stat && L.player.thr === x.line && L.player.under === false; }));
+const rv = await page.evaluate(async at => { await __ask.tools.player_stats({ player: 'Aaron Wiggins' }); const R = __ask.parlayReview({ src: 'saved', at }); return R.legs.map(G => ({ kind: G.kind, name: G.name, status: G.status, detail: G.detail })); }, t.at);
+check('Chat\'s review of the saved parlay reads every leg as a player leg (not a game score)', rv.length === before.length && rv.every((G, i) => G.kind === 'player' && G.name === byId.get(before[i]).name && G.status === 'pending'), JSON.stringify(rv).slice(0, 300));
 await page.click(`[data-f2-save="${P0}"]`);
 check('saving the same parlay twice keeps one copy', (await page.evaluate(() => SB.savedParlays.length)) === n0 + 1);
 await page.evaluate(() => SB.goTab('mine', {}));
@@ -160,6 +186,14 @@ await page.waitForSelector('#sheet.on .f2-sheet', { timeout: 5000 });
 t = await page.evaluate(() => ({ k: document.querySelector('.f2-sheet').dataset.f2Profile, name: document.querySelector('.f2-sh').textContent }));
 check('a leg\'s player name opens his profile sheet', t.k === byId.get(before[0]).player && t.name === byId.get(before[0]).name, JSON.stringify(t));
 await page.click('[data-f2-close]');
+const focusIs = sel => page.evaluate(s => { const a = document.activeElement; return !!a && a.matches(s) && a === document.querySelector(s); }, sel);
+check('closing the profile (its Close button) puts focus back on the leg\'s name that opened it', await focusIs(`[data-f2-card="${P0}"] .f2-leg .f2-pl`), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120)));
+await page.focus(`[data-f2-card="${P0}"] .f2-leg:nth-child(2) .f2-pl`);
+await page.keyboard.press('Enter');
+await page.waitForSelector('#sheet.on .f2-sheet', { timeout: 5000 });
+await page.keyboard.press('Escape');
+await page.waitForFunction(() => !document.getElementById('sheet').classList.contains('on'), null, { timeout: 5000 });
+check('keyboard: Enter on a leg\'s name opens the profile, Escape closes it and focus is back on that name', await focusIs(`[data-f2-card="${P0}"] .f2-leg:nth-child(2) .f2-pl`), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120)));
 t = await noHScroll(page);
 check('390px Bench parlay: no horizontal scroll', t.sw <= t.cw, JSON.stringify(t));
 const small = await page.evaluate(() => [...document.querySelectorAll('.f2-root [data-f2-swap], .f2-root [data-f2-sim], .f2-root [data-f2-save], .f2-root [data-ui-seg], .f2-root .f2-leg .f2-pl')].filter(b => b.offsetParent && b.getBoundingClientRect().height < 40).map(b => b.className + ':' + b.textContent.trim().slice(0, 20)));
@@ -226,7 +260,7 @@ check('Copy: the sides 2+ hold, with who holds them', /sides 2\+ of them hold/.t
 const dn = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const tp = F.tracked.picks.slice().sort((x, y) => String(y.day).localeCompare(String(x.day))).slice(0, 15);
 check('our own tracking: won / lost / open since we started following', t.txt.includes(`Our tracking since ${dn(F.tracked.since)}`) && (!tp.some(p => p.res === true) || /✓ won/.test(t.txt)) && (!tp.some(p => p.res === false) || /✗ lost/.test(t.txt)) && (!tp.some(p => p.res == null) || /\nopen/.test(t.txt)) && tp.every(p => t.txt.includes(p.title)));
-const EXL = { marketMakers: 'market makers', fewBets: 'fewer than 30 settled bets', losing: 'losing or under +3%', otherSports: 'mostly other markets', unread: "couldn't be read" };
+const EXL = { marketMakers: 'market makers or high-volume traders', fewBets: 'fewer than 30 settled bets', losing: 'losing money overall or under +3% on money staked in our leagues', otherSports: 'mostly other markets', unread: "couldn't be read" };
 check('why leaderboard names were left out', Object.entries(F.excluded).filter(([, v]) => v > 0).every(([k, v]) => t.txt.includes(`${v} ${EXL[k] || k}`)), JSON.stringify(F.excluded));
 check('the honest notes: only public Polymarket records, never a claimed pick, past profit is not safety', /never claim a pick they didn't make/.test(t.txt) && /Past profit doesn't make the next pick safe/.test(t.txt) && F.notes.every(n => t.txt.includes(n)));
 const og = await page.$('.f2-bet [data-open]');
@@ -246,6 +280,7 @@ await page.waitForSelector('#sheet.on .f2-sheet', { timeout: 5000 });
 t = await page.evaluate(() => { const S = document.querySelector('.f2-sheet'); const tb = S.querySelectorAll('.ui-table'); return { name: S.querySelector('.f2-sh').textContent, txt: S.innerText, rows: tb[1].querySelectorAll('tbody tr').length, mini: tb[0].innerText, log: !!S.querySelector('.ui-log'), lines: S.querySelectorAll('.f2-plines li').length }; });
 check('profile: season line, bench vs all, last games table, minutes chart', t.name === P.name && t.rows === P.log.length && /Off the bench/.test(t.mini) && /All games/.test(t.mini) && t.log && /Season line/i.test(t.txt), JSON.stringify({ rows: t.rows, log: P.log.length }));
 await page.click('[data-f2-close]');
+check('closing a play\'s profile puts focus back on that play\'s name (not another button for him)', await page.evaluate(k => { const a = document.activeElement; return !!a && a.matches(`.f2-play [data-f2-player="${k}"]`) && a === document.querySelector(`.f2-play [data-f2-player="${k}"]`); }, pk));
 const qk = F.lines.find(L => flagged(L)).player;
 await page.click(`.f2-chip[data-f2-player="${qk}"]`);
 await page.waitForSelector('#sheet.on .f2-sheet', { timeout: 5000 });
@@ -254,10 +289,14 @@ check('profile: the lines we priced for him, and his injury status', t.lines.len
 t = await noHScroll(page);
 check('390px profile sheet: no horizontal scroll', t.sw <= t.cw, JSON.stringify(t));
 await page.evaluate(() => SB.closeSheet());
+check('closing a chip\'s profile puts focus back on the chip', await page.evaluate(k => document.activeElement && document.activeElement.matches(`.f2-chip[data-f2-player="${k}"]`), qk));
 t = await page.evaluate(() => SB.goTab('fantasy2', { view: 'plays', player: Object.keys(__f2.data.players)[0] }));
 await page.waitForSelector('#sheet.on .f2-sheet', { timeout: 5000 }).catch(() => {});
 check('goTab params {view, player} open that view and his profile', await page.evaluate(() => document.querySelector('.f2-root').dataset.f2View === 'plays' && !!document.querySelector('#sheet.on .f2-sheet')));
 await page.evaluate(() => SB.closeSheet());
+await view(page, 'books'); await page.waitForTimeout(150);
+check('goTab params apply once: a later view change stays put and the profile doesn\'t open again', await page.evaluate(() => document.querySelector('.f2-root').dataset.f2View === 'books' && !document.querySelector('#sheet.on')));
+await view(page, 'plays');
 t = await noHScroll(page);
 check('390px Great plays: no horizontal scroll', t.sw <= t.cw, JSON.stringify(t));
 await browser.close();
@@ -308,6 +347,19 @@ const variant = (d, v = 'bench') => open({ width: 390, tab: 'fantasy2', init: { 
 }
 
 {
+  // a probable player stays in his parlay (only questionable / day-to-day / doubtful / out are kept out), and the tab says so
+  const Pq = JSON.parse(JSON.stringify(F)), L0 = byId.get(F.parlays[0].legs[0]); Pq.players[L0.player].status = 'probable';
+  const { page, browser } = await variant(Pq);
+  watch(page);
+  await page.waitForSelector('.f2-root[data-f2-state="ok"] .f2-card', { timeout: 15000 });
+  const s0 = await page.evaluate(([pid, k]) => { const leg = [...document.querySelectorAll(`[data-f2-card="${pid}"] .f2-leg`)].find(l => l.querySelector(`[data-f2-player="${k}"]`)); return { inCard: !!leg, badge: leg ? [...leg.querySelectorAll('.ui-badge')].map(b => b.textContent) : [] }; }, [F.parlays[0].id, L0.player]);
+  await page.click(`[data-f2-card="${F.parlays[0].id}"] [data-f2-player="${L0.player}"]`);
+  await page.waitForSelector('#sheet.on .f2-sheet', { timeout: 5000 });
+  const note = await page.evaluate(() => (document.querySelector('.f2-sheet .ui-note') || {}).textContent || '');
+  check('a probable player stays in his parlay card, marked probable, and his profile doesn\'t say "never in a parlay"', s0.inCard && s0.badge.includes('probable') && /Listed probable/.test(note) && /can still be in a parlay/.test(note) && !/never in a parlay/.test(note), JSON.stringify(s0) + ' ' + note);
+  await browser.close();
+}
+{
   // hostile strings: usernames, market titles, X handles and links are whatever Polymarket's users typed, so a copy of the
   // file with an attacker's values must show them as text, link nothing outside https polymarket.com and run nothing
   const H = JSON.parse(JSON.stringify(F)), b0 = H.bettors[0], old = b0.name, HN = `<b>Sharp</b> "Quotes" & 'Co'`, HT = 'Bucks vs. Raptors <img src=x onerror="window.__pwn=1">';
@@ -316,6 +368,10 @@ const variant = (d, v = 'bench') => open({ width: 390, tab: 'fantasy2', init: { 
     { ...b0.open[0], title: 'Seahawks vs. Rams', outcome: 'Seahawks', league: 'nfl', url: 'https://evil.example.com/polymarket.com/event/x', gid: null }];
   b0.combos = b0.combos.map(c => ({ ...c, legs: c.legs.map((l, i) => (i ? l : { ...l, title: '<i>Combo</i> leg' })), url: 'http://polymarket.com/event/plain-http' }));
   H.bettors[1].profile = 'javascript:alert(2)'; H.bettors[1].x = '<script>x</script>';
+  // a 52-character username with no spaces in "Our tracking"'s tiles, and an end date that isn't YYYY-MM-DD
+  const LONG = 'Supercalifragilisticexpialidocious_Sharp_Bettor_9000', B2 = H.bettors[H.bettors.length - 1];
+  B2.name = LONG; H.tracked.byBettor = { ...H.tracked.byBettor, [B2.wallet]: { n: 3, won: 1, lost: 1 } };
+  b0.open[0] = { ...b0.open[0], end: 'Dec 5 & 6' };
   H.copy = H.copy.map(c => ({ ...c, holders: c.holders.map(h => (h === old ? HN : h)) }));
   H.tracked.picks = H.tracked.picks.map(p => (p.wallet === b0.wallet ? { ...p, name: HN } : p));
   H.notes = [...H.notes, 'A note with <img src=x onerror="window.__pwn=3"> in it.'];
@@ -331,6 +387,9 @@ const variant = (d, v = 'bench') => open({ width: 390, tab: 'fantasy2', init: { 
   check('hostile: javascript:, plain-http and other-site links are not links (the picks still show)', s.links.length > 0 && s.links.every(a => safePm(a.href) && a.target === '_blank' && /noopener/.test(a.rel) && /noreferrer/.test(a.rel)) && s.txt.includes('Seahawks vs. Rams') && !s.links.some(a => /javascript|evil|http:/.test(a.href)), JSON.stringify(s.links.filter(a => !safePm(a.href))));
   check('hostile: a profile link that is not polymarket.com is left out', s.links.filter(a => a.txt.startsWith('Polymarket profile')).length === H.bettors.length - 1);
   check('hostile: the X handle shows as text as listed; a handle that is not a handle is left out', s.cards[0].includes('X: @sharp_co (as listed on their Polymarket profile)') && !/X: /.test(s.cards[1]) && !s.links.some(a => /x\.com|twitter/.test(a.href)));
+  const tl = await page.evaluate(L => { const lb = [...document.querySelectorAll('.f2-root .ui-tile .ui-lbl')].find(e => e.textContent === L); return { found: !!lb, shown: lb ? lb.innerText : '', sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }; }, LONG);
+  check('hostile: a 52-character username in Our tracking\'s tiles wraps, keeps its case, and the page doesn\'t scroll sideways at 390px', tl.found && tl.shown.replace(/\s/g, '') === LONG && tl.sw <= tl.cw, JSON.stringify(tl));
+  check('a date that isn\'t YYYY-MM-DD is escaped once ("ends Dec 5 & 6", not "&amp;")', s.txt.includes('ends Dec 5 & 6') && !s.txt.includes('&amp;'), (s.txt.match(/ends Dec[^\n·]*/) || [''])[0]);
   await view(page, 'bench');
   const nmu = await page.evaluate(() => (document.querySelector('[data-f2-card="f2-nextman"] .f2-nmu') || {}).textContent || '');
   check('a next-man-up boost on fewer than 5 games is labelled a small sample on the card', /In the 4 games/.test(nmu) && /a small sample/.test(nmu), nmu.slice(0, 160));
@@ -370,6 +429,10 @@ const variant = (d, v = 'bench') => open({ width: 390, tab: 'fantasy2', init: { 
     await page.evaluate(() => SB.goTab('fantasy2', {})); await page.waitForTimeout(400);
     const s = await page.evaluate(() => ({ need: __tiers.needOf('fantasy2'), locked: document.getElementById('main').classList.contains('pw-lock'), inert: document.getElementById('main').inert, gate: document.getElementById('pwGate').innerText, badge: (document.querySelector('#tabs [data-t="fantasy2"] .pw-lk') || {}).textContent || '' }));
     check('Free: Fantasy 2.0 needs Mid and shows the blurred, inert preview with an Upgrade card', s.need === 2 && s.locked && s.inert && /Betting \+ Fantasy/.test(s.gate) && /MID/.test(s.badge), JSON.stringify(s).slice(0, 200));
+    await page.evaluate(() => SB.goTab('fantasy2', { player: Object.keys(__f2.data ? __f2.data.players : {})[0] || 'LAC|keaton-wagler' }));
+    await page.waitForTimeout(600);
+    const sh = await page.evaluate(() => ({ main: document.getElementById('main').classList.contains('pw-lock'), sheet: document.getElementById('sheet').classList.contains('on'), prof: !!document.querySelector('#sheet .f2-sheet') }));
+    check('Free: goTab with a player param doesn\'t open his profile sheet over the locked preview', sh.main && !sh.sheet && !sh.prof, JSON.stringify(sh));
     await browser.close();
   }
   {
@@ -388,6 +451,53 @@ const variant = (d, v = 'bench') => open({ width: 390, tab: 'fantasy2', init: { 
     check('Mid: saving to My Parlays works', (await page.evaluate(() => SB.savedParlays.length)) === s0.n + 1);
     await browser.close();
   }
+}
+
+// ---------- 9. Past Slips: yesterday's Fantasy 2.0 slips, saved and graded by tools/recs.mjs (on a temp copy) ----------
+{
+  const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'f2ps-')), RC = path.join(TMP, 'recs.json');
+  fs.writeFileSync(RC, JSON.stringify({ updated: null, days: [] }));
+  const recs = (args, env) => spawnSync('node', ['tools/recs.mjs', ...args], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, RECS_FILE: RC, F2_FILE: path.join(ROOT, 'tests/fixtures', FIXTURE), ...env } });
+  const r1 = recs(['snapshot', '--only', 'fantasy2'], { RECS_TODAY: F.day }), r2 = recs(['grade'], { RECS_ESPN_DIR: path.join(ROOT, 'tests/fixtures/f2/grade') });
+  const R = JSON.parse(fs.readFileSync(RC, 'utf8')), D = (R.days || []).find(d => d.day === F.day) || { parlays: [] }, saved = D.parlays.filter(P => P.tab === 'fantasy2');
+  check('recs.mjs saves and grades the day\'s Fantasy 2.0 parlays (temp copy)', r1.status === 0 && r2.status === 0 && saved.length === F.parlays.length && saved.every(P => P.legs.every(L => L.res != null)), (r1.stdout + r1.stderr + r2.stderr).trim().slice(-200));
+  const next = new Date(Date.parse(F.day + 'T12:00:00Z') + 86400e3).toISOString().slice(0, 10);
+  const { page, browser } = await open({ width: 390, tab: 'pastslips', clock: next + 'T12:00:00Z', notFound: ['mypicks.json'], before: async pg => { await pg.route(/\/recs\.json(\?.*)?$/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(R) })); } });
+  watch(page);
+  await page.waitForFunction(() => document.querySelectorAll('.ps-card').length > 0, null, { timeout: 15000 }).catch(() => {});
+  const s = await page.evaluate(() => ({ heads: [...document.querySelectorAll('#main h2')].map(h => h.textContent.trim()), cards: [...document.querySelectorAll('.ps-card')].map(c => ({ id: c.dataset.psId, res: c.dataset.psRes, t: c.querySelector('.ps-t').textContent, txt: c.innerText })), sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  const want = saved.map(P => ({ id: P.id, res: P.legs.some(L => L.res === false) ? 'lost' : P.legs.every(L => L.res === true) ? 'won' : null, title: P.title, labels: P.legs.map(L => L.label) }));
+  check('Past Slips: yesterday\'s Fantasy 2.0 slips under their own heading, named, with every leg and its result', s.heads.some(h => h.startsWith('Fantasy 2.0') && h.endsWith(String(saved.length))) &&
+    want.every(w => { const c = s.cards.find(x => x.id === w.id); return c && c.t === w.title && (!w.res || c.res === w.res) && w.labels.every(l => c.txt.includes(l)); }), JSON.stringify(s.heads) + ' ' + JSON.stringify(s.cards.map(c => [c.id, c.res, c.t])));
+  check('Past Slips with Fantasy 2.0 slips: no horizontal scroll at 390px', s.sw <= s.cw, JSON.stringify(s));
+  await browser.close();
+  fs.rmSync(TMP, { recursive: true, force: true });
+}
+
+// ---------- 10. graded Fantasy 2.0 parlays elsewhere in the app: their own type, kept out of Fantasy Parlay's record and the
+// engine's lessons; Chat grades their pra / pr legs from season.json (Aaron Wiggins on 2026-11-22: 9 pts, 6 reb, 1 ast) ----------
+{
+  const st = '2026-11-22T00:30:00Z', gid = 'espn:401999901';
+  const leg = (name, team, stat, thr, res, actual, p = 0.85) => ({ gid, key: `P:${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${stat}~${gid}:${thr}`, label: `${name} ${thr}+ ${stat}`, p, sport: 'nba', comp: 'NBA', home: 'ATL', away: 'DET', start: st,
+    player: { name, team, stat, thr, under: false }, ...(res == null ? {} : { res, actual }) });
+  const f2Lost = { id: 'f2-bench5', tab: 'fantasy2', title: 'Sneaky bench 5', p: 0.45, result: 'lost', legs: ['Aaron Wiggins', 'Jalen Johnson', 'Zaccharie Risacher', 'Dyson Daniels', 'Onyeka Okongwu'].map((n, i) => leg(n, 'ATL', 'pts', 30 + i, false, `${10 + i} pts`)) };
+  const f2Pend = { id: 'f2-nextman', tab: 'fantasy2', title: 'Next man up', p: 0.5, result: 'pending', legs: [leg('Aaron Wiggins', 'ATL', 'pra', 16, null), leg('Aaron Wiggins', 'ATL', 'pr', 16, null)] };
+  const fz = { id: 'fantasy', tab: 'fantasy', title: 'Fantasy ticket', p: 0.4, result: 'won', legs: [{ gid: 'nba-DET-ATL-2026-11-22', key: 'H', label: 'Pistons win', p: 0.6, sport: 'nba', home: 'DET', away: 'ATL', start: st, res: true, actual: 'DET 120-110 ATL' }, { gid: 'nba-DET-ATL-2026-11-22', key: 'O220.5', label: 'Over 220.5', p: 0.55, sport: 'nba', home: 'DET', away: 'ATL', start: st, res: true, actual: '230' }] };
+  const R = { updated: '2026-11-23T11:00:00Z', days: [{ day: '2026-11-22', made: '2026-11-22T11:47:00Z', parlays: [fz, f2Lost, f2Pend] }] };
+  const { page, browser } = await open({ width: 390, tab: 'fantasy', notFound: ['mypicks.json'], before: async pg => { await pg.route(/\/recs\.json(\?.*)?$/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(R) })); } });
+  watch(page);
+  await page.waitForFunction(() => window.__fm2 && __fm2.DATA.recs && __fm2.DATA.recs.days, null, { timeout: 15000 });
+  await page.evaluate(() => SB.goTab('fantasy', {})); await page.waitForTimeout(500);
+  const fzTxt = await page.evaluate(() => document.getElementById('main').innerText);
+  const rec = fzTxt.slice(fzTxt.indexOf('How our parlays did'));
+  check('Fantasy Parlay\'s own record leaves Fantasy 2.0 out (no "Other", no Sneaky bench card)', /How our parlays did/.test(fzTxt) && /Fantasy/.test(rec) && !/Other|Sneaky bench|Fantasy 2\.0/.test(rec), rec.slice(0, 300));
+  const all = await page.evaluate(() => { const d = document.createElement('div'); d.innerHTML = __fm2.recsHTML(); return d.innerText; });
+  check('My Parlay Picks\' record (all types): Fantasy 2.0 is its own type, against our box-score estimates, with no made-up "replacement"', /Fantasy 2\.0\s*won 0 of 1 · our box-score estimates expected 0\.5/.test(all) && !/Other/.test(all) && /Missed on 5 legs\./.test(all) && !/Fantasy 2\.0 parlay is the replacement/.test(all), all.slice(0, 400));
+  const ls = await page.evaluate(() => __fm2.lessons());
+  check('lessons leave Fantasy 2.0\'s legs out (their chances are box-score estimates, not the engine\'s)', !ls.some(x => /player/.test(x.k)) && ls.every(x => x.n <= 2), JSON.stringify(ls));
+  const rv = await page.evaluate(async () => { await __ask.tools.player_stats({ player: 'Aaron Wiggins' }); const r = __ask.parlayReview({ src: 'picks', day: '2026-11-22', id: 'f2-nextman' }); return r.legs.map(G => ({ kind: G.kind, status: G.status, actual: G.actual, detail: G.detail })); });
+  check('Chat grades pending pra / pr legs he played from the box scores (16 pts + reb + ast: 16+ hit, 15 pts + reb: 16+ missed), not "did not play"', rv.length === 2 && rv[0].kind === 'player' && rv[0].status === 'hit' && rv[0].actual === '16 PRA' && rv[1].status === 'miss' && rv[1].actual === '15 P+R' && !rv.some(G => /did not play/.test(G.detail || '')), JSON.stringify(rv));
+  await browser.close();
 }
 
 const ours = stacks.filter(s => /fantasy2\.js/.test(s));

@@ -69,6 +69,7 @@
   const isSneaky = L => !!L && index().sneaky.has(L.id);
   const startMs = L => { const g = gameOf(L); const t = g ? Date.parse(g.start) : NaN; return isFinite(t) ? t : NaN; };
   const started = L => { const t = startMs(L); return isFinite(t) && t <= Date.now(); };
+  const locked = () => !!(SB.paywall && typeof SB.paywall.can === 'function' && !SB.paywall.can(KEY));  // the plan doesn't include this tab
 
   // ---------- formatting ----------
   const pct = p => (!num(p) ? '—' : p > 0 && p < 0.01 ? '<1%' : Math.round(p * 100) + '%');
@@ -79,7 +80,7 @@
   const tz = { weekday: 'short', hour: 'numeric', minute: '2-digit' };
   const tipOf = L => { const t = startMs(L); return isFinite(t) ? new Date(t).toLocaleString('en-US', tz) : ''; };
   const dayName = d => { try { return new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }); } catch (e) { return String(d || ''); } };
-  const shortDate = d => { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? `${+m[1]}/${+m[2]}` : esc(d); };
+  const shortDate = d => { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? `${+m[1]}/${+m[2]}` : String(d == null ? '' : d); };  // plain text: callers escape
   const money = x => (!num(x) ? '—' : (x < 0 ? '−$' : '$') + (Math.abs(x) >= 1e6 ? (Math.abs(x) / 1e6).toFixed(1) + 'M' : Math.abs(x) >= 1e3 ? Math.round(Math.abs(x) / 1e3) + 'k' : Math.round(Math.abs(x))));
   const cents = x => (num(x) ? Math.round(x * 100) + '¢' : '—');
   // the stake as a bucket (the file already buckets it; a raw number is bucketed here, never shown exactly)
@@ -173,13 +174,14 @@
     const O = legs.map(gamesFor), k = legs.length;
     const token = {}, S = SIM[pid] = { sig: sigOf(ids), n: 0, hits: 0, leg: new Array(k).fill(0), k: O.map(o => o.length), token, done: false, empty: O.some(o => !o.length) };
     if (S.empty) { S.done = true; paintSim(pid); return Promise.resolve(S); }
+    say(pid, 'Running 500,000 runs…');
     const R = SB.rng(SB.hashStr('f2|' + (F2.day || '') + '|' + S.sig));
     return new Promise(res => {
       const step = () => {
         if (SIM[pid] !== S || S.token !== token) return res(S);
         const end = Math.min(N_SIM, S.n + CHUNK);
         for (; S.n < end; S.n++) { let all = 1; for (let j = 0; j < k; j++) { const o = O[j], h = o[(R() * o.length) | 0]; S.leg[j] += h; all &= h; } S.hits += all; }
-        if (S.n >= N_SIM) { S.done = true; paintSim(pid); return res(S); }
+        if (S.n >= N_SIM) { S.done = true; paintSim(pid); say(pid, `500,000 runs done: ${(S.hits / S.n * 100).toFixed(1)}% hit every leg (our estimate ${pct(prodP(ids))}).`); return res(S); }
         paintSim(pid); setTimeout(step, 0);
       };
       paintSim(pid); setTimeout(step, 0);
@@ -188,18 +190,23 @@
   function simHTML(pid) {
     const S = SIM[pid]; if (!S || S.sig !== sigOf(cur(pid))) return '';
     const legs = cur(pid).map(lineOf);
-    if (S.empty) return `<p class="note">The runs need each player's recent bench games; ${esc(legs.filter((L, j) => !S.k[j]).map(L => L.name).join(', '))} has none in the file, so they can't run.</p>`;
-    if (!S.done) return `<p class="ui-muted" role="status">Running… ${S.n.toLocaleString('en-US')} of ${N_SIM.toLocaleString('en-US')}</p>`;
+    if (S.empty) return `<p class="note" role="alert">The runs need each player's recent bench games; ${esc(legs.filter((L, j) => !S.k[j]).map(L => L.name).join(', '))} has none in the file, so they can't run.</p>`;
+    if (!S.done) return `<p class="ui-muted">Running… ${S.n.toLocaleString('en-US')} of ${N_SIM.toLocaleString('en-US')}</p>`;
     const rate = S.hits / S.n, legR = S.leg.map(h => h / S.n), prod = legR.reduce((a, b) => a * b, 1), small = legs.filter((L, j) => S.k[j] < 10);
-    return `<div class="f2-simres" role="status"><div class="ui-lbl">500,000 runs</div>
+    return `<div class="f2-simres"><div class="ui-lbl">500,000 runs</div>
       <div class="f2-simtop"><b>${(rate * 100).toFixed(1)}%</b><span>${S.hits.toLocaleString('en-US')} of ${S.n.toLocaleString('en-US')} runs hit every leg · our estimate ${pct(prodP(cur(pid)))}</span></div>
       <ul class="f2-simlegs">${legs.map((L, j) => `<li><span>${esc(L.name)} ${esc(lineTxt(L))}</span><b>${(legR[j] * 100).toFixed(1)}%</b><small>${S.k[j]} game${S.k[j] === 1 ? '' : 's'}</small></li>`).join('')}</ul>
       <p class="note">Each run replays one of each player's own recent ${legs.every(L => L.kind !== 'role') ? 'bench ' : ''}games (last 15, picked at random), leg by leg and independently, so the parlay's rate is close to the legs' rates multiplied (${(prod * 100).toFixed(1)}%). The runs only repeat those games: they leave out the minutes trend and next-man-up adjustments in our estimate, and they can't know more than the games themselves.${small.length ? ` ${esc(small.map(L => L.name).join(', '))}: fewer than 10 games, a small sample.` : ''}</p></div>`;
   }
+  // the button stays focusable while the runs go (aria-disabled, clicks ignored: a disabled button would drop keyboard focus);
+  // a screen reader hears the start and the result from the card's live region, not every 50,000-run step
+  const simBusy = pid => { const S = SIM[pid]; return !!S && !S.done && S.sig === sigOf(cur(pid)); };
+  const simBtn = pid => { const S = SIM[pid]; return simBusy(pid) ? 'Running…' : S && S.done && S.sig === sigOf(cur(pid)) ? '🎲 Run again' : '🎲 500,000 runs'; };
+  function say(pid, txt) { const el = document.querySelector(`#main [data-f2-simlive="${CSS.escape(pid)}"]`); if (el) el.textContent = txt; }
   function paintSim(pid) {
     const el = document.querySelector(`#main [data-f2-simout="${CSS.escape(pid)}"]`); if (el) el.innerHTML = simHTML(pid);
-    const b = document.querySelector(`#main [data-f2-sim="${CSS.escape(pid)}"]`); const S = SIM[pid];
-    if (b) { const busy = !!S && !S.done; b.disabled = busy; b.textContent = busy ? 'Running…' : S && S.done && S.sig === sigOf(cur(pid)) ? '🎲 Run again' : '🎲 500,000 runs'; }
+    const b = document.querySelector(`#main [data-f2-sim="${CSS.escape(pid)}"]`);
+    if (b) { b.setAttribute('aria-disabled', String(simBusy(pid))); b.textContent = simBtn(pid); }
   }
 
   // ---------- builder / save ----------
@@ -220,7 +227,8 @@
   function saveLegs(pid) {
     return cur(pid).map(lineOf).filter(Boolean).map(L => {
       const g = gameOf(L) || {};
-      return { gid: L.gid || `x-f2-${L.game}`, key: `F2:${L.id}`, label: `${L.name} ${lineTxt(L)}`, p1: L.p, sport: 'nba', comp: 'NBA', home: g.home || null, away: g.away || null, start: g.start || null, custom: true };
+      return { gid: L.gid || `x-f2-${L.game}`, key: `F2:${L.id}`, label: `${L.name} ${lineTxt(L)}`, p1: L.p, sport: 'nba', comp: 'NBA', home: g.home || null, away: g.away || null, start: g.start || null, custom: true,
+        player: { name: L.name, team: L.team, stat: L.stat, thr: L.line, under: false } };
     });
   }
   function save(pid) {
@@ -237,10 +245,10 @@
   // the evidence lines, without the next-man-up one when the boost has its own note
   const whyOf = L => arr(L.why).filter(w => typeof w === 'string' && !(L.boost && /^next man up/i.test(w)));
   function legHTML(pid, i, L) {
-    const g = gameOf(L), b = L.boost, h = L.hits || {}, q = flagged(L), s = SW[pid], open = s && s.open === i;
+    const g = gameOf(L), b = L.boost, h = L.hits || {}, q = flagged(L), s = SW[pid], open = s && s.open === i, sx = statusOf(L);
     const opp = L.opp ? `${esc(L.team)} vs ${esc(L.opp)}` : esc(L.team);
     return `<li class="f2-leg${q ? ' f2-q' : ''}" data-f2-leg="${esc(pid)}|${i}">
-      <div class="f2-lm"><div class="f2-lt"><button type="button" class="f2-pl" data-f2-player="${esc(L.player)}">${esc(L.name)}</button>${q ? `<span class="ui-badge mid">${esc(statusOf(L))}</span>` : ''}${b ? '<span class="ui-badge good">Next man up</span>' : ''}</div>
+      <div class="f2-lm"><div class="f2-lt"><button type="button" class="f2-pl" data-f2-player="${esc(L.player)}">${esc(L.name)}</button>${q ? `<span class="ui-badge mid">${esc(sx)}</span>` : sx ? `<span class="ui-badge" title="on the injury report; check before you bet">${esc(sx)}</span>` : ''}${b ? '<span class="ui-badge good">Next man up</span>' : ''}</div>
         <div class="f2-sub">${opp}${g ? ` · ${esc(tipOf(L))}` : ''}${started(L) ? ' · started' : ''}</div>
         <div class="f2-ln">${esc(lineTxt(L))}</div>
         <div class="f2-ev"><span>L10 <b>${hitTxt(h.l10)}</b></span><span>L15 <b>${hitTxt(h.l15)}</b></span><span>Bench season <b>${hitTxt(h.bench)}</b></span></div>
@@ -266,7 +274,8 @@
         <div class="f2-odds"><b>${pct(p)}</b><span title="fair odds of our estimate (no vig)">${esc(fairOf(p))}</span><small>${esc(U.pays(p))}</small></div></div>
       <ol class="f2-legs">${legs.map((L, i) => legHTML(P.id, i, L)).join('')}</ol>
       <p class="why">${swapped ? 'Swapped by you: the chance is the legs\' estimates multiplied (teammates\' lines barely move together, so they are treated as independent).' : esc(P.why || 'The chance is the legs\' estimates multiplied (treated as independent).')}</p>
-      <div class="ui-row f2-act"><button type="button" class="ui-ghost sm" data-f2-sim="${esc(P.id)}">🎲 500,000 runs</button><button type="button" class="ui-ghost sm" data-f2-save="${esc(P.id)}">＋ My Parlays</button>${bl ? `<button type="button" class="ui-ghost sm" data-f2-build="${esc(P.id)}" title="The builder prices these legs with the app's own player model, so its chances can differ from these box-score estimates">Open in builder</button>` : ''}${swapped ? `<button type="button" class="ui-link" data-f2-undo="${esc(P.id)}">↺ Undo swap</button>` : ''}</div>
+      <div class="ui-row f2-act"><button type="button" class="ui-ghost sm" data-f2-sim="${esc(P.id)}" aria-disabled="${simBusy(P.id)}">${esc(simBtn(P.id))}</button><button type="button" class="ui-ghost sm" data-f2-save="${esc(P.id)}">＋ My Parlays</button>${bl ? `<button type="button" class="ui-ghost sm" data-f2-build="${esc(P.id)}" title="The builder prices these legs with the app's own player model, so its chances can differ from these box-score estimates">Open in builder</button>` : ''}${swapped ? `<button type="button" class="ui-link" data-f2-undo="${esc(P.id)}">↺ Undo swap</button>` : ''}</div>
+      <p class="f2-sr" role="status" aria-live="polite" data-f2-simlive="${esc(P.id)}"></p>
       <div class="f2-simout" data-f2-simout="${esc(P.id)}">${simHTML(P.id)}</div>
     </article>`;
   }
@@ -291,7 +300,7 @@
       name: 'f2-tab', sort: st.sort,
       cols: [{ k: 'name', label: 'Player' }, { k: 'line', label: 'Line', num: true }, { k: 'p', label: 'Chance', heat: true, fmt: v => pct(v) }, { k: 'fair', label: 'Fair' }, { k: 'l10', label: 'L10' }, { k: 'l15', label: 'L15' }, { k: 'bench', label: 'Bench' }, { k: 'min', label: 'Min' }],
       rows: shown.map(L => ({
-        html: `<button type="button" class="f2-pl f2-tpl" data-f2-player="${esc(L.player)}">${esc(L.name)}</button><span class="pt">${esc(L.team)}${L.opp ? ' vs ' + esc(L.opp) : ''}${isSneaky(L) ? ' · ★ sneaky' : ''}${flagged(L) ? ' · ' + esc(statusOf(L)) : ''}${L.boost ? ' · next man up' : ''}${L.kind === 'role' ? ' · starter' : ''}</span>`,
+        html: `<button type="button" class="f2-pl f2-tpl" data-f2-player="${esc(L.player)}">${esc(L.name)}</button><span class="pt">${esc(L.team)}${L.opp ? ' vs ' + esc(L.opp) : ''}${isSneaky(L) ? ' · ★ sneaky' : ''}${statusOf(L) ? ' · ' + esc(statusOf(L)) : ''}${L.boost ? ' · next man up' : ''}${L.kind === 'role' ? ' · starter' : ''}</span>`,
         line: `${L.line}+ ${STATS[L.stat] || L.stat}`, l10: hitTxt((L.hits || {}).l10), l15: hitTxt((L.hits || {}).l15), bench: hitTxt((L.hits || {}).bench), p: L.p, fair: fairOf(L.p),
         min: L.min && num(L.min.avg) ? `${Math.round(L.min.avg)}${num(L.min.lo) && num(L.min.hi) ? ` (${L.min.lo}-${L.min.hi})` : ''}` : '—',
       })),
@@ -335,13 +344,13 @@
   }
   function sharpsView() {
     const B = arr(F2.bettors).filter(Boolean), C = arr(F2.copy).filter(Boolean), T = F2.tracked || {}, ex = F2.excluded || {};
-    const exTxt = [[ex.marketMakers, 'market makers'], [ex.fewBets, 'fewer than 30 settled bets in our leagues'], [ex.losing, 'losing or under +3% on money staked'], [ex.otherSports, 'mostly other markets'], [ex.unread, "couldn't be read from Polymarket"]]
+    const exTxt = [[ex.marketMakers, 'market makers or high-volume traders'], [ex.fewBets, 'fewer than 30 settled bets in our leagues'], [ex.losing, 'losing money overall or under +3% on money staked in our leagues'], [ex.otherSports, 'mostly other markets'], [ex.unread, "couldn't be read from Polymarket"]]
       .filter(([v]) => num(v) && v > 0).map(([v, l]) => `${v} ${l}`);
     const picks = arr(T.picks).filter(Boolean).slice().sort((a, b) => String(b.day).localeCompare(String(a.day))).slice(0, 15);
     const by = Object.entries(T.byBettor || {}).map(([w, r]) => ({ w, r: r || {}, name: (B.find(b => b.wallet === w) || {}).name || (arr(T.picks).find(p => p && p.wallet === w) || {}).name || (String(w).slice(0, 6) + '…') }))
       .filter(x => num(x.r.n) && x.r.n > 0);
     return `<p class="ui-note" role="note">Sports bettors on Polymarket's public leaderboard with a record in our leagues. We show only what they hold publicly on Polymarket: we never claim a pick they didn't make, never use paid or private picks, and never place bets. Past profit doesn't make the next pick safe.</p>
-      ${B.length ? `<div class="f2-grid">${B.map(bettorHTML).join('')}</div>` : U.empty('No bettor passed the checks today (enough settled bets in our leagues, a positive return, not a market maker).')}
+      ${B.length ? `<div class="f2-grid">${B.map(bettorHTML).join('')}</div>` : U.empty('No bettor passed the checks today (enough settled bets in our leagues, a positive return there and on Polymarket overall, not a market maker or high-volume trader).')}
       <h2 class="f2-h2">Copy: sides 2+ of them hold</h2>
       ${C.length ? `<ul class="f2-ops f2-copy">${C.map(c => { const u = safeUrl(c.url, 'pm'), g = c.gid && SB.gameById ? SB.gameById(c.gid) : null; return `<li class="f2-op ui-card"><div class="f2-opt"><b>${esc(c.outcome)}</b> <span>${esc(c.title)}</span></div>
         <div class="f2-opm">${esc(LEAGUE[c.league] || String(c.league || '').toUpperCase())} · held by ${esc(arr(c.holders).join(', '))} · bought at ${cents(c.avg)} on average, now ${cents(c.now)}</div>
@@ -372,7 +381,7 @@
     const mins = log.map(r => +r[4] || 0), B = log.filter(r => !+r[3]).map(r => +r[4]), l5 = B.slice(-5);
     const trend = B.length >= 6 && num(b.min) && b.min > 0 ? (() => { const m5 = l5.reduce((x, y) => x + y, 0) / l5.length, d = m5 / b.min - 1; return Math.abs(d) < 0.1 ? `Bench minutes steady: ${Math.round(m5)} in his last 5 vs ${Math.round(b.min)} on the season.` : `Bench minutes ${d > 0 ? 'up' : 'down'}: ${Math.round(m5)} in his last 5 vs ${Math.round(b.min)} on the season.`; })() : '';
     return `<div class="f2-sheet" data-f2-profile="${esc(k)}"><div class="ui-kick">${esc(P.team)}${P.pos ? ' · ' + esc(P.pos) : ''} · player profile</div><h2 class="f2-sh">${esc(P.name)}</h2>
-      ${s ? `<p class="ui-note" role="note">Listed ${esc(s)} on the injury report: his lines stay in the table but never in a parlay.</p>` : ''}
+      ${s ? `<p class="ui-note" role="note">Listed ${esc(s)} on the injury report: ${s === 'out' || s === 'doubtful' ? 'no lines for him today.' : s === 'probable' ? 'he is expected to play, so his lines can still be in a parlay; check before you bet.' : 'his lines stay in the table but never in a parlay.'}</p>` : ''}
       <div class="ui-lbl">Season line</div>
       ${U.tiles([['Games', f(P.gp)], ['Starts', f(P.starts)], ['Min', f(a.min)], ['Pts', f(a.pts)], ['Reb', f(a.reb)], ['Ast', f(a.ast)]])}
       <div class="ui-lbl" style="margin-top:12px">Bench vs all games</div>
@@ -388,7 +397,13 @@
       <p class="note">From this season's ESPN box scores. Averages show what happened; they are not projections.</p>
       <button type="button" class="ui-ghost sm" data-f2-close="1" style="margin-top:12px;width:100%">Close</button></div>`;
   }
-  function openProfile(k) { if (!F2) return; const P = prof(k); SB.openSheet(profileHTML(k), { label: `${P ? P.name : 'Player'} profile` }); }
+  function openProfile(k) { if (!F2 || locked()) return false; const P = prof(k); SB.openSheet(profileHTML(k), { label: `${P ? P.name : 'Player'} profile` }); return true; }
+  // the button that opened a profile, to focus again when the sheet closes: index.html's closeSheet re-renders #main first, so
+  // the opener itself is gone; its replacement is the same player's i-th button in the redrawn view
+  let refocus = null;
+  const openers = (root, k) => [...root.querySelectorAll('[data-f2-player]')].filter(b => b.getAttribute('data-f2-player') === k);
+  const sheetOn = () => { const s = document.getElementById('sheet'); return !!s && s.classList.contains('on'); };
+  if (typeof SB.on === 'function') SB.on('rendered', v => { if (v !== KEY) refocus = null; });
 
   // ---------- render ----------
   const CSS_TXT = `.f2-root{gap:14px}.f2-seg .ui-seg{display:grid;grid-template-columns:1fr 1fr;width:100%;border-radius:18px}.f2-seg .ui-seg button{min-height:40px;border-radius:14px;padding:0 8px;white-space:normal;line-height:1.15}
@@ -425,13 +440,19 @@
 .f2-chips{display:flex;flex-wrap:wrap;gap:6px}.f2-chip{min-height:40px;padding:0 12px;border-radius:999px;border:1px solid var(--hair2);background:rgba(255,255,255,.03);color:#fff;font:600 13px var(--fui);cursor:pointer}.f2-chip small{color:#ffffff80;margin-left:4px}
 .f2-sheet{display:flex;flex-direction:column;gap:8px}.f2-sh{font:800 22px/1.15 'Rubik',sans-serif;margin:0}.f2-mini td,.f2-mini th{padding:8px 8px}
 .f2-plines{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}.f2-plines li{display:flex;align-items:baseline;gap:8px;padding:6px 0;border-top:1px solid var(--hair);font:500 13.5px var(--fui)}.f2-plines li span{flex:1;min-width:0}.f2-plines small{font:500 11.5px var(--fmono);color:#ffffff99}
-.f2-load{display:flex;flex-direction:column;gap:10px;align-items:flex-start}`;
+.f2-load{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.f2-root .ui-tile .ui-lbl{overflow-wrap:anywhere;text-transform:none}.f2-act [aria-disabled=true]{opacity:.65;cursor:progress}
+.f2-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}`;
   function css() { if (!document.getElementById('f2-css')) { const s = document.createElement('style'); s.id = 'f2-css'; s.textContent = CSS_TXT; document.head.appendChild(s); } }
+  // goTab params ({view, player}) apply once per goTab call: index.html passes the same object on every later render, and a
+  // plain menu click passes a fresh {} (nothing to apply). A player asked for before the file loads opens once it has.
+  let seenP = null, wantPlayer = null;
   function render(main, params) {
     css();
-    if (params && typeof params === 'object') {
+    if (params && typeof params === 'object' && Object.keys(params).length && params !== seenP) {
+      seenP = params;
       if (VIEWS.some(v => v.k === params.view)) { st.view = params.view; LS.set('f2.view', st.view); }
-      if (params.player && F2) setTimeout(() => openProfile(String(params.player)), 0);
+      if (params.player) wantPlayer = String(params.player);
     }
     if (ST === 'idle' || (ST === 'ok' && Date.now() - AT > 3600e3)) load();
     const head = U.page({ kicker: F2 ? `Fantasy 2.0 · ${dayName(F2.day)}` : 'Fantasy 2.0', title: 'Box-score', accent: 'parlays',
@@ -442,6 +463,7 @@
         : '<div class="ui-empty" aria-busy="true">Loading Fantasy 2.0…</div>'}</div>`;
       return;
     }
+    if (wantPlayer) { const k = wantPlayer; wantPlayer = null; if (!locked()) setTimeout(() => openProfile(k), 0); }
     const t = today(), stale = F2.day && F2.day < t;
     const body = st.view === 'books' ? booksView() : st.view === 'sharps' ? sharpsView() : st.view === 'plays' ? playsView() : benchView();
     main.innerHTML = `<div class="ui-page f2-root" data-f2-state="ok" data-f2-view="${esc(st.view)}">${head}
@@ -449,6 +471,7 @@
       <div class="f2-seg">${U.seg(VIEWS, st.view, 'f2-view')}</div>
       ${body}
       <p class="ui-muted f2-src">Source: ${esc(F2.source || 'ESPN box scores, the injury report, Polymarket (public)')}. Box scores through ${esc(dayName(F2.asOf))}${F2.updated ? `; written ${esc(new Date(F2.updated).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}` : ''}. Chances are estimates, never guarantees.</p></div>`;
+    if (refocus && !sheetOn()) { const r = refocus; refocus = null; const el = openers(main, r.k)[r.i] || openers(main, r.k)[0]; if (el) { try { el.focus({ preventScroll: true }); } catch (e) { /* focus is a nicety */ } } }
   }
   const attrSel = (a, v) => `[${a}="${String(v).replace(/["\\]/g, '\\$&')}"]`;
   function rerender(sel) {
@@ -472,7 +495,7 @@
     const so = t.getAttribute('data-ui-sort');
     if (so && so.startsWith('f2-tab|')) { const k = so.split('|')[1]; st.sort = st.sort.k === k ? { k, dir: -st.sort.dir } : { k, dir: k === 'name' ? 1 : -1 }; rerender(attrSel('data-ui-sort', so)); return; }
     if (t.hasAttribute('data-f2-more')) { const n0 = st.shown; st.shown += PAGE; rerender(); const r = document.querySelectorAll('#main .f2-root .ui-table tbody tr')[n0]; const b = r && r.querySelector('button'); if (b) b.focus(); return; }
-    if (t.hasAttribute('data-f2-player')) { openProfile(t.getAttribute('data-f2-player')); return; }
+    if (t.hasAttribute('data-f2-player')) { const k = t.getAttribute('data-f2-player'), i = openers(document.getElementById('main'), k).indexOf(t); if (openProfile(k)) refocus = { k, i: Math.max(0, i) }; return; }
     if (t.hasAttribute('data-f2-swap')) {
       const [pid, i] = t.getAttribute('data-f2-swap').split('|'), s = SW[pid] || (SW[pid] = { legs: cur(pid), hist: [], open: -1 });
       for (const k in SW) if (k !== pid) SW[k].open = -1;
@@ -484,7 +507,7 @@
       rerender(attrSel('data-f2-swap', `${pid}|${i}`)); return;
     }
     if (t.hasAttribute('data-f2-undo')) { const pid = t.getAttribute('data-f2-undo'); undo(pid); rerender(attrSel('data-f2-sim', pid)); return; }
-    if (t.hasAttribute('data-f2-sim')) { runSim(t.getAttribute('data-f2-sim')); return; }
+    if (t.hasAttribute('data-f2-sim')) { const pid = t.getAttribute('data-f2-sim'); if (!simBusy(pid)) runSim(pid); return; }
     if (t.hasAttribute('data-f2-save')) { save(t.getAttribute('data-f2-save')); return; }
     if (t.hasAttribute('data-f2-build')) { if (!openBuilder(cur(t.getAttribute('data-f2-build')))) SB.toast('These legs can no longer go to the builder (a game may have started).'); }
   });

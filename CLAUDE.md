@@ -133,6 +133,7 @@ and how the owner wants things done. The nightly run adds a dated line to "Chang
     - **This week:** through `upcoming.to`, every NFL night game plus NBA / soccer games 2+ hours apart, each team's body-clock time (4-8 PM window), the rule per sport, market and model (chances shown adding to 100); later rule games in a "Later this season" block (kickoffs can be flexed); notes and the season table follow the sport filter.
   - **tools/body_clock.py:** a failed ESPN fetch fails only its section and keeps the old one; finished summaries cached in .work/espn; Monday doubleheaders prefer the rule game, else the later kickoff. The front end reloads bodyclock.json on every feed refresh.
   - The feed adds NFL games ~4-5 days ahead and prices them with a win chance only (no total), so total-points legs stay out of the parlays.
+- **Fantasy 2.0 (fantasy2.js, fantasy2.json; spec docs/fantasy2.md):** right after Fantasy Parlay, both modes. Bench parlays (sneaky bench lines priced from box scores, next man up when a starter is out), Off the books (every line with our chance and fair odds), Sharp bettors (Polymarket's public records only), Great plays and player profiles. Its saved parlays (`f2-*`) are graded into Past Slips and My Parlay Picks' record as their own type, kept out of Fantasy Parlay's record and the lessons.
 - **Other tabs:** Soccer Parlays, Point Lottos, Polymarket, Weekly Plan, Best Parlays, NBA Props, First TD, UFC.
 - **Your bets:** My Parlays (ledger, grading) and Slip Check (screenshot or typed slips, 500,000-run simulation, recommended changes).
 
@@ -190,11 +191,12 @@ and how the owner wants things done. The nightly run adds a dated line to "Chang
 | bodyclock.json | tools/body_clock.py (7:32 AM run, after season_tables.py): this week's night games with body-clock times, the next Monday game's breakdown (ESPN summaries, cached in .work/espn), last Monday's recap; the research block is copied from tools/bodyclock_research.json |
 | season.json | tools/season_tables.py (7:32 AM run, after leg_pairs.py): season tables + game logs, all sports (NBA 0-minute games skipped), and every team's results with scores (`results`) |
 | news.json | tools/news_fetch.py (3:47 AM and 7:32 AM runs; ESPN news API): headlines and videos for Highlights |
+| fantasy2.json | tools/fantasy2.py (3:47 AM run, after the injury report and before `recs.mjs snapshot`; spec docs/fantasy2.md): Fantasy 2.0's bench lines and parlays from ESPN box scores (shares leg_pairs.py's .work/box/nba cache, same format), great plays, player profiles, and the Polymarket sports bettors it follows (Data API v2, public, no key) with its own tracking |
 | props.json, scorers.json, firsttd.json, firstbasket.json, playerstats.json | older research files |
 
 ## Scheduled tasks
 All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times are America/Los_Angeles.
-- **3:47 AM daily, "Safe Bets: daily data refresh + My Parlay Picks"** (trig_0154hy44mSKH3UCJM4kjvses): game feed, Polymarket, UFC, NBA injury report, grade yesterday (recs.mjs grade), make_picks, snapshot today (recs.mjs snapshot), publish.
+- **3:47 AM daily, "Safe Bets: daily data refresh + My Parlay Picks"** (trig_0154hy44mSKH3UCJM4kjvses): game feed, Polymarket, UFC, NBA injury report, grade yesterday (recs.mjs grade), make_picks, Fantasy 2.0 (`python3 tools/fantasy2.py`, writes fantasy2.json; it must run before the snapshot, which saves its parlays as tab `fantasy2`), snapshot today (recs.mjs snapshot), publish.
 - **7:32 AM daily, "Safe Bets: morning form research"** (trig_01HGBuKM416rUSPocccDMoui): nba_last4 box scores, team form, player form, weekend pattern + 6-season research and crazy-weekend forecast, body_clock.py (Body Clock tab), injury re-check of every picked leg, publish. Done by 8 AM as the owner asked. **Do not change its schedule.**
 - **11:34 PM daily, "Safe Bets: nightly memory + build save"** (trig_01EfBa9zKHBDbwWgywjhNQPV): updates this file, commits and pushes, runs the tests, makes sure the live app matches the repo, and every 2nd day sends the owner's digest.
 - **Sunday 8:17 PM, "Safe Bets: weekly slip grading and report"** (trig_01F9w4ED73EpBHW6db2vSDdf): grades Weekly Plan slips and reports SAFE / COIN FLIP / LOTTO / big slips / POLYMARKET.
@@ -208,7 +210,7 @@ All of these fire into this session (`session_01BXNfXbMbY5NYSUdc1M3X6r`). Times 
   3. For supporting files that weren't read this session, read them first (action read, paths).
 
 ## Tests
-- `node tests/<name>.test.mjs` (Playwright + Chromium preinstalled). There are 51 suites, all on saved fixtures with a fixed clock, so they don't depend on the live feed. Exceptions on purpose: the file checks in lottos.test (live injuries.json / nbaroles.json), polymarket.test (live polymarket.json) and playerform-tools (pick_players.mjs on the live mypicks.json). A suite that fails only on a thin or frozen feed should be pinned to a fixture, not loosened.
+- `node tests/<name>.test.mjs` (Playwright + Chromium preinstalled). There are 53 suites (tests/fantasy2-tool and tests/fantasy2 included), all on saved fixtures with a fixed clock, so they don't depend on the live feed. Exceptions on purpose: the file checks in lottos.test (live injuries.json / nbaroles.json), polymarket.test (live polymarket.json) and playerform-tools (pick_players.mjs on the live mypicks.json). A suite that fails only on a thin or frozen feed should be pinned to a fixture, not loosened.
 - New features get a test file. Run the whole suite before publishing:
 
   `for t in tests/*.test.mjs; do node $t; done`

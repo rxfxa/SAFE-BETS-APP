@@ -3,7 +3,8 @@
 //   node tools/recs.mjs grade      grade every saved day not fully graded yet: game legs from final scores (the app's own
 //                                  settle rules on data.json; a game that has left the feed, e.g. after a skipped run, is
 //                                  settled on ESPN's final score, see tools/espn_scores.mjs, and its legs say via: 'ESPN'),
-//                                  NBA player legs from ESPN box scores (site.api.espn.com)
+//                                  NBA player legs from ESPN box scores (site.api.espn.com), NFL / college / NHL / soccer
+//                                  player legs and anytime TDs from season.json's box-score logs (tools/season_grade.mjs)
 // Writes recs.json: {updated, days:[{day, made, parlays:[{id, tab, title, p, result, legs:[{gid,key,label,p,sport,home,away,
 // start, player?, res, actual}]}]}]} (last 30 days kept). Run snapshot after make_picks in the 3:47 AM run, grade before it.
 import http from 'node:http';
@@ -15,6 +16,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 import { execFileSync } from 'node:child_process';
 import { espnFinals } from './espn_scores.mjs';
+import { gradeFromSeason, parlayResult, settle } from './season_grade.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MODE = process.argv[2] || 'snapshot', OUT = path.join(ROOT, 'recs.json');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
@@ -126,12 +128,15 @@ try {
         continue;
       }
       const v = line[L.player.stat]; if (!Number.isFinite(v)) continue;
-      L.res = L.player.under ? v < L.player.thr : v >= L.player.thr; L.actual = `${v} ${L.player.stat}`;
+      L.res = settle(v, L.player.thr, L.player.under); L.actual = `${v} ${L.player.stat}`;
     }
+    // NFL / college / NHL / soccer player legs and anytime TDs: season.json's game logs (ESPN box scores, refreshed by the 7:32 AM
+    // run), with the Chat breakdowns' rules; a player with no line in a game his team's box score holds did not play (void)
+    let season = null; try { season = JSON.parse(fs.readFileSync(path.join(ROOT, 'season.json'), 'utf8')); } catch (e) { console.error('season.json unreadable: football / NHL / soccer player legs left pending'); }
+    if (season) { const g = gradeFromSeason(allLegs, season); console.log(`box-score player legs (season.json ${season.updated || '?'}): ${g.graded} graded, ${g.void} did not play${g.push ? `, ${g.push} pushes` : ''}`); }
     let graded = 0;
     for (const d of todo) for (const P of d.parlays) {
-      const live = P.legs.filter(L => L.res !== 'void');
-      P.result = live.some(L => L.res === false) ? 'lost' : live.length && live.every(L => L.res === true) ? 'won' : P.legs.every(L => L.res === 'void') ? 'void' : 'pending';
+      P.result = parlayResult(P.legs);  // a void or pushed leg comes off the slip
       if (P.result !== 'pending') graded++;
     }
     console.log(`graded ${graded} parlays across ${todo.length} day(s); ${todo.flatMap(d => d.parlays).filter(P => P.result === 'won').length} won`);

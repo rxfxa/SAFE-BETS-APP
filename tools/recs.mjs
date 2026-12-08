@@ -7,6 +7,12 @@
 //                                  player legs and anytime TDs from season.json's box-score logs (tools/season_grade.mjs)
 // Writes recs.json: {updated, days:[{day, made, parlays:[{id, tab, title, p, result, legs:[{gid,key,label,p,sport,home,away,
 // start, player?, res, actual}]}]}]} (last 30 days kept). Run snapshot after make_picks in the 3:47 AM run, grade before it.
+// snapshot also saves Fantasy 2.0's parlays (fantasy2.json, tools/fantasy2.py) as tab 'fantasy2' for that file's day
+// (skipped when the file is for a day already past); `snapshot --only fantasy2` saves just those, without the browser.
+// NBA player legs grade pts / reb / ast and the sums pra / pr (tools/nba_grade.mjs); a gid 'espn:<eventId>' (a game the feed
+// doesn't carry) reads that ESPN game directly.
+// For tests: RECS_FILE (the recs.json to read and write), F2_FILE (the fantasy2.json), RECS_TODAY (today, YYYY-MM-DD, Los
+// Angeles), RECS_ESPN_DIR (saved ESPN responses, scoreboard-YYYYMMDD.json / summary-<id>.json: nothing is fetched).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,8 +23,13 @@ const { chromium } = require('playwright');
 import { execFileSync } from 'node:child_process';
 import { espnFinals } from './espn_scores.mjs';
 import { gradeFromSeason, parlayResult, settle } from './season_grade.mjs';
+import { gradeNbaLeg, f2Parlays } from './nba_grade.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const MODE = process.argv[2] || 'snapshot', OUT = path.join(ROOT, 'recs.json');
+const MODE = process.argv[2] || 'snapshot', OUT = process.env.RECS_FILE ? path.resolve(process.env.RECS_FILE) : path.join(ROOT, 'recs.json');
+const ONLY = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
+const F2_FILE = process.env.F2_FILE ? path.resolve(process.env.F2_FILE) : path.join(ROOT, 'fantasy2.json');
+const ESPN_DIR = process.env.RECS_ESPN_DIR ? path.resolve(process.env.RECS_ESPN_DIR) : null;
+const todayLA = () => process.env.RECS_TODAY || new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
   const u = decodeURIComponent(new URL(req.url, 'http://x').pathname), f = path.join(ROOT, u === '/' ? 'index.html' : u);
@@ -29,6 +40,25 @@ await new Promise(r => server.listen(0, '127.0.0.1', r));
 const BASE = `http://127.0.0.1:${server.address().port}/index.html`;
 let recs = { updated: null, days: [] };
 try { recs = JSON.parse(fs.readFileSync(OUT, 'utf8')); if (!Array.isArray(recs.days)) recs.days = []; } catch (e) {}
+// one tab's parlays for one day: graded ones stay, the tab's pending ones are replaced, other tabs are untouched
+function mergeDay(day, keep, tab) {
+  const old = recs.days.find(d => d.day === day);
+  if (old) old.parlays = old.parlays.filter(P => P.result !== 'pending' || P.tab !== tab).concat(keep.filter(c => !old.parlays.some(P => P.id === c.id && P.result !== 'pending')));
+  else recs.days.push({ day, made: new Date().toISOString(), parlays: keep });
+  recs.days = recs.days.sort((a, b) => (a.day < b.day ? -1 : 1)).slice(-30);
+}
+// Fantasy 2.0's parlays for fantasy2.json's own day (a file left over from a day already past is not saved again)
+function snapF2() {
+  let f2 = null; try { f2 = JSON.parse(fs.readFileSync(F2_FILE, 'utf8')); } catch (e) { console.log('fantasy2: no fantasy2.json, nothing saved'); return; }
+  if (!f2.day || f2.day < todayLA()) { console.log(`fantasy2: the file is for ${f2.day}, before today (${todayLA()}): not saved`); return; }
+  const keep = f2Parlays(f2);
+  if (!keep.length) { console.log(`fantasy2 ${f2.day}: no parlays`); return; }
+  mergeDay(f2.day, keep, 'fantasy2');
+  console.log(`snapshot fantasy2 ${f2.day}: ${keep.length} parlays (${keep.map(P => P.id).join(', ')})`);
+}
+if (MODE === 'snapshot' && ONLY === 'fantasy2') {
+  snapF2(); recs.updated = new Date().toISOString(); fs.writeFileSync(OUT, JSON.stringify(recs)); server.close(); process.exit(0);
+}
 const browser = await chromium.launch();
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
 const errors = [];
@@ -65,10 +95,11 @@ try {
     const day = await page.evaluate(() => __fm2.myPicks().day);
     const keep = cards.filter(c => c.legs.length >= 2).map(c => ({ ...c, result: 'pending' }));
     const old = recs.days.find(d => d.day === day);
-    if (old) { const have = new Set(old.parlays.map(P => P.id)); old.parlays = old.parlays.filter(P => P.result !== 'pending').concat(keep.filter(c => !old.parlays.some(P => P.id === c.id && P.result !== 'pending'))); }
+    if (old) { const have = new Set(old.parlays.map(P => P.id)); old.parlays = old.parlays.filter(P => P.result !== 'pending' || P.tab === 'fantasy2').concat(keep.filter(c => !old.parlays.some(P => P.id === c.id && P.result !== 'pending'))); }
     else recs.days.push({ day, made: new Date().toISOString(), parlays: keep });
     recs.days = recs.days.sort((a, b) => (a.day < b.day ? -1 : 1)).slice(-30);
     console.log(`snapshot ${day}: ${keep.length} parlays (${[...new Set(keep.map(c => c.tab))].join(', ')})`);
+    snapF2();
   } else {
     // grade: game legs with the page's own settle rules; player legs from ESPN box scores
     const todo = recs.days.filter(d => d.parlays.some(P => P.result === 'pending'));
@@ -76,7 +107,9 @@ try {
       todo.flatMap(d => d.parlays.flatMap(P => P.legs)));
     let k = 0; for (const d of todo) for (const P of d.parlays) for (const L of P.legs) { const r = games[k++]; if (r && L.res == null) { L.res = r.res; L.actual = r.actual; } }
     // curl, not fetch: Node's fetch ignores the HTTPS proxy this environment's network goes through
-    const getJ = async u => { for (let i = 0; i < 3; i++) { try { return JSON.parse(execFileSync('curl', ['-s', '-m', '30', u], { maxBuffer: 64 << 20 }).toString()); } catch (e) {} await new Promise(r => setTimeout(r, 1500)); } return null; };
+    const saved = u => { const m = /scoreboard\?dates=(\d{8})/.exec(u) || /summary\?event=(\d+)/.exec(u), f = m && path.join(ESPN_DIR, (/scoreboard/.test(u) ? 'scoreboard-' : 'summary-') + m[1] + '.json');
+      try { return f && /site\.api\.espn\.com\/apis\/site\/v2\/sports\/basketball\/nba\//.test(u) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null; } catch (e) { return null; } };
+    const getJ = async u => { if (ESPN_DIR) return saved(u); for (let i = 0; i < 3; i++) { try { return JSON.parse(execFileSync('curl', ['-s', '-m', '30', u], { maxBuffer: 64 << 20 }).toString()); } catch (e) {} await new Promise(r => setTimeout(r, 1500)); } return null; };
     // games that left the feed before they were graded (the feed drops finished games after a day or two, so a skipped run
     // would leave them pending for good): ESPN's final score, settled with the page's own rules on a stub of the game
     const allLegs = todo.flatMap(d => d.parlays.flatMap(P => P.legs));
@@ -109,26 +142,20 @@ try {
     const boards = new Map(), boxes = new Map();
     for (const d of todo) for (const P of d.parlays) for (const L of P.legs) {
       if (!L.player || L.res != null || L.sport !== 'nba' || !L.start || Date.parse(L.start) > Date.now() - 4 * 3600e3) continue;
-      const usDate = new Date(Date.parse(L.start) - 8 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
-      if (!boards.has(usDate)) boards.set(usDate, await getJ(`${ESPN}/scoreboard?dates=${usDate}`));
-      const ev = ((boards.get(usDate) || {}).events || []).find(e => { const ab = e.competitions[0].competitors.map(c => ours(c.team.abbreviation)); return ab.includes(L.home) && ab.includes(L.away); });
-      if (!ev || !ev.competitions[0].status.type.completed) continue;
-      if (!boxes.has(ev.id)) boxes.set(ev.id, await getJ(`${ESPN}/summary?event=${ev.id}`));
-      const box = boxes.get(ev.id); if (!box) continue;
-      let line = null, dnp = false;
-      for (const side of box.boxscore.players || []) { const st = side.statistics[0], lab = st.labels || st.names || [];
-        for (const a of st.athletes) if (nk(a.athlete.displayName) === nk(L.player.name)) { if (a.didNotPlay || !a.stats || !a.stats.length) dnp = true; else line = { pts: +a.stats[lab.indexOf('PTS')], reb: +a.stats[lab.indexOf('REB')], ast: +a.stats[lab.indexOf('AST')] }; } }
-      if (dnp) { L.res = 'void'; L.actual = 'did not play'; continue; }
-      if (!line) {
-        // not in the box score at all (inactive): void, as a player who didn't play. Only when both teams' boxes are there and
-        // nobody in the game shares his last name, so a spelling difference stays pending instead.
-        const last = nk(L.player.name).split(' ').filter(w => !/^(jr|sr|ii|iii|iv|v)$/.test(w)).pop();
-        const all = (box.boxscore.players || []).flatMap(side => ((side.statistics && side.statistics[0] && side.statistics[0].athletes) || []).map(a => nk(a.athlete && a.athlete.displayName)));
-        if ((box.boxscore.players || []).length === 2 && all.length >= 16 && last && !all.some(n => n.split(' ').includes(last))) { L.res = 'void'; L.actual = 'did not play (not in the box score)'; }
-        continue;
+      // a game the feed doesn't carry (Fantasy 2.0's 'espn:<eventId>'): that ESPN game; else the US date's scoreboard
+      let evId = /^espn:(\d+)$/.exec(String(L.gid || ''))?.[1] || null;
+      if (!evId) {
+        const usDate = new Date(Date.parse(L.start) - 8 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '');
+        if (!boards.has(usDate)) boards.set(usDate, await getJ(`${ESPN}/scoreboard?dates=${usDate}`));
+        const ev = ((boards.get(usDate) || {}).events || []).find(e => { const ab = e.competitions[0].competitors.map(c => ours(c.team.abbreviation)); return ab.includes(L.home) && ab.includes(L.away); });
+        if (!ev || !ev.competitions[0].status.type.completed) continue;
+        evId = ev.id;
       }
-      const v = line[L.player.stat]; if (!Number.isFinite(v)) continue;
-      L.res = settle(v, L.player.thr, L.player.under); L.actual = `${v} ${L.player.stat}`;
+      if (!boxes.has(evId)) boxes.set(evId, await getJ(`${ESPN}/summary?event=${evId}`));
+      const box = boxes.get(evId); if (!box) continue;
+      // an event read directly must be over (its summary's status) before a missing player counts as void
+      const done = (((box.header || {}).competitions || [])[0] || {}).status; if (/^espn:/.test(String(L.gid)) && !(done && done.type && done.type.completed)) continue;
+      const g = gradeNbaLeg(L, box); if (g) { L.res = g.res; L.actual = g.actual; }
     }
     // NFL / college / NHL / soccer player legs and anytime TDs: season.json's game logs (ESPN box scores, refreshed by the 7:32 AM
     // run), with the Chat breakdowns' rules; a player with no line in a game his team's box score holds did not play (void)

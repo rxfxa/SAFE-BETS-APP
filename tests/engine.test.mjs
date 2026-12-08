@@ -22,7 +22,8 @@ const NOW = '2026-11-18T21:50:00Z';  // evening of the saved slate: NBA, NHL, NF
 // every live file the page loads at boot -> its saved copy (firsttd.js adds ?t=..., so match on the path only)
 const FEEDS = { 'data.json': FIX('data-2026-11-18.json'), 'props.json': FIX('props-2026-11-18.json'), 'scorers.json': FIX('scorers-2026-11-18.json'),
   'nbaroles.json': FIX('nbaroles-2026-11-18.json'), 'injuries.json': FIX('injuries-2026-11-18.json'), 'firstbasket.json': FIX('firstbasket-2026-11-18.json'),
-  'firsttd.json': FIX('firsttd-2026-11-19.json'), 'polymarket.json': FIX('pm-2026-11-18.json'), 'ufc.json': FIX('ufc-2026-11-19.json') };
+  'firsttd.json': FIX('firsttd-2026-11-19.json'), 'polymarket.json': FIX('pm-2026-11-18.json'), 'ufc.json': FIX('ufc-2026-11-19.json'),
+  'fantasy2.json': FIX('fantasy2-handmade.json') };  // Fantasy 2.0 (fantasy2.js); switch with tests/fantasy2.test.mjs's FIXTURE
 async function pinFeeds(page) {
   await page.clock.setFixedTime(new Date(NOW));
   for (const [f, body] of Object.entries(FEEDS)) await page.route(new RegExp('/' + f.replace('.', '\\.') + '(\\?|$)'), r => r.fulfill({ status: 200, contentType: 'application/json', body }));

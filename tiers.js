@@ -35,16 +35,16 @@
   // Free (owner, 2026-11-25): odds only (Games, the sport tabs, game pages, Odds tools), the parlay builder without
   // Generate, and yesterday's settled slips (Past Slips). No generated parlays, picks or leans: `picks` is that pseudo-screen.
   const NEED = { slate: 0, soccer: 0, nba: 0, nfl: 0, nhl: 0, ncaaf: 0, odds: 0, builder: 0, pastslips: 0, plans: 0, trending: 2, picks: 2, 'ff-startsit': 1, 'ff-trade': 1, 'ff-rate': 1, 'ff-rank': 1, fantasy: 1, players: 1, mine: 1,
-    slipcheck: 3, sim: 3, pattern: 3, trends: 3, upsets: 3, statx: 3, bodyclock: 3 };
+    slipcheck: 3, sim: 3, pattern: 3, trends: 3, upsets: 3, statx: 3, bodyclock: 3, fantasy2: 2 };
   const needOf = k => (k in NEED ? NEED[k] : 2);
   const FREE_LINE = "Free: odds (Games, the sport tabs, game pages), the parlay builder and yesterday's settled slips.";
   // buttons that run the simulations: 500,000 runs and Watch live on every card, the soccer tab's simulate button
-  const SIM_SEL = '[data-sim5],[data-simp],[data-sp-sim],[data-pl-sim],[data-pl-week]';
+  const SIM_SEL = '[data-sim5],[data-simp],[data-sp-sim],[data-pl-sim],[data-pl-week],[data-f2-sim]';
   // generated parlays and picks outside the locked screens: the builder's Generate
   // (plus backstops for the model's same-game pairs and the slip's recommended swaps, which free screens leave out)
   const GEN_SEL = '[data-ui-seg="bld-mode|gen"],[data-bld-build],[data-pair],[data-sub^="slip|"]';
   // saving a parlay (cards, the slip sheet, the builder): My Parlays starts at Fantasy
-  const SAVE_SEL = '[data-savep],#saveP,[data-bld-save]';
+  const SAVE_SEL = '[data-savep],#saveP,[data-bld-save],[data-f2-save]';
   const isLocal = () => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 
   let CFG = null, CFGST = 'loading', ST = { tier: 'free', exp: 0, id: null, why: '', checked: false }, OWNER = false, KEY = null, KEYJ = '';

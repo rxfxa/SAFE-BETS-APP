@@ -1,0 +1,80 @@
+{
+ "updated": "2026-11-22T11:47:00Z",
+ "day": "2026-11-22",
+ "tracked": {
+  "since": "2026-10-01",
+  "picks": [
+   {
+    "day": "2026-11-21",
+    "wallet": "0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f205",
+    "name": "0xf2f2…f205",
+    "title": "Heat vs. Pacers: O/U 234.5",
+    "outcome": "Under",
+    "price": 0.5199,
+    "league": "nba",
+    "end": "2026-11-21",
+    "url": "https://polymarket.com/event/x",
+    "cond": "0xed7b277a2e78697833290d6976df711364992cfe3bc56602c8920065873b8b51",
+    "oi": 1,
+    "res": null
+   },
+   {
+    "day": "2026-11-21",
+    "wallet": "0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f207",
+    "name": "fixture-sharp-c",
+    "title": "Will FC Alverca win on 2026-11-21?",
+    "outcome": "Yes",
+    "price": 0.41,
+    "league": "soccer",
+    "end": "2026-11-21",
+    "url": "https://polymarket.com/event/x",
+    "cond": "0xd99796f46bfcd55eed09d191cd421233aa28ecb9a184bb98173dbb19cd392a77",
+    "oi": 0,
+    "res": null
+   },
+   {
+    "day": "2026-10-01",
+    "wallet": "0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f206",
+    "name": "fixture-sharp-b",
+    "title": "Old pick",
+    "outcome": "Yes",
+    "price": 0.5,
+    "league": "nba",
+    "end": "2026-10-01",
+    "url": "https://polymarket.com/event/x",
+    "cond": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c009",
+    "oi": 0,
+    "res": null
+   },
+   {
+    "day": "2026-11-20",
+    "wallet": "0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f206",
+    "name": "fixture-sharp-b",
+    "title": "Kings vs. Celtics",
+    "outcome": "Celtics",
+    "price": 0.62,
+    "league": "nba",
+    "end": "2026-11-20",
+    "url": "https://polymarket.com/event/x",
+    "cond": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c00a",
+    "oi": 0,
+    "res": true
+   },
+   {
+    "day": "2026-11-22",
+    "wallet": "0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f206",
+    "name": "fixture-sharp-b",
+    "title": "Bulls vs. Cavaliers",
+    "outcome": "Cavaliers",
+    "price": 0.7,
+    "league": "nba",
+    "end": "2026-11-25",
+    "url": "https://polymarket.com/event/x",
+    "cond": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c00b",
+    "oi": 0,
+    "res": null
+   }
+  ],
+  "byBettor": {}
+ }
+}

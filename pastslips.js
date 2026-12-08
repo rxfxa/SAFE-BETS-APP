@@ -10,9 +10,10 @@
   if (!SB || !(SB.version >= 2) || !SB.ui || !SB.engine) { console.warn('pastslips.js: window.SB v2 API not found'); return; }
   const U = SB.ui, E = SB.engine, esc = U.esc, KEY = 'pastslips';
   const OVER_MS = 6 * 3600e3;   // a leg nobody could grade (no box score) counts as over 6 hours after its start
-  const KIND = { picks: 'My Parlay Picks', fantasy: 'Fantasy Parlay', props: 'NBA Props', upsets: 'Upset Parlays', pattern: 'Weekend Patterns', parlays: 'Best Parlays', soccer: 'Soccer Parlays' };
+  const KIND = { picks: 'My Parlay Picks', fantasy: 'Fantasy Parlay', props: 'NBA Props', upsets: 'Upset Parlays', pattern: 'Weekend Patterns', parlays: 'Best Parlays', soccer: 'Soccer Parlays', fantasy2: 'Fantasy 2.0' };
   const NAMED = { 'trend-mixed': 'Trend parlay', fantasy: 'Fantasy ticket', sgp: 'Same game parlay', mega20: '20-leg safest combo', stk: 'Duo / trio stack',
-    rec4: '4-leg reception parlay', pairs: 'Paired parlay', 'pt-crazy3': '3-upset lotto', 'pt-crazy5': 'Full chaos 5', 'pt-runs': 'Unbeaten runs end', 'pt-steady': 'The steady weekend' };
+    rec4: '4-leg reception parlay', pairs: 'Paired parlay', 'pt-crazy3': '3-upset lotto', 'pt-crazy5': 'Full chaos 5', 'pt-runs': 'Unbeaten runs end', 'pt-steady': 'The steady weekend',
+    'f2-bench3': 'Sneaky bench 3', 'f2-bench5': 'Sneaky bench 5', 'f2-nextman': 'Next man up' };
   const st = { day: null };
 
   const pct = p => (!(p > 0 && p < 1) ? '' : p >= 0.01 ? Math.round(p * 100) + '%' : p >= 0.001 ? (p * 100).toFixed(1) + '%' : '<0.1%');

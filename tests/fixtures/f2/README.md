@@ -25,7 +25,7 @@ shown with picks it didn't make and the tests have every case:
   `fixture-few`, `fixture-losing`, `fixture-sharp-b`, `fixture-sharp-c`, and a default wallet-style name `0xf2f2…05-<digits>`).
   X handles are left empty. The leaderboard rows keep their real ranks, profit and volume.
 - **Trimmed:** only 7 accounts from the month / all-time sports boards (one market maker by the volume rule, one with mostly
-  other markets, one with too few bets, one losing, three followed) plus `fixture-unread`, a leaderboard row whose
+  other markets, one with too few bets, one losing, three followed; two more synthetic rows, below) plus `fixture-unread`, a leaderboard row whose
   `user-stats` response is missing (the "couldn't be read" path). Position rows keep only the fields the tool reads. The
   followed `…05` account's closed positions are cut to 70 rows (the page still says more exist, so its record window
   starts where the page ends); the losing account's rows are cut to the first 75 closed / 85 open, chosen by the builder so
@@ -34,6 +34,12 @@ shown with picks it didn't make and the tests have every case:
   start with made-up open positions on 2026-11-23 / 24 games (Hornets vs. Grizzlies held by `…05` and `fixture-sharp-b`,
   the other side by `fixture-sharp-c`; 76ers vs. Trail Blazers; Rockets vs. Clippers; an Arsenal game; a tennis match and a
   Nov 30 NFL game that must be left out), with fake condition ids `0xc0c0…`.
+- **All-time figures and two more accounts** (for the rule that a market maker is judged on the size of its all-time
+  profit, gain or loss, and that an account losing money overall is never followed): the followed `…05` and `…04` accounts'
+  `user-stats` realized profit is set positive (`…05` +612,450 on 14.5M volume; `…04` +48,210 on 1.5M), and two synthetic
+  sports-board rows are added with their own `user-stats` and no positions: `fixture-overall-loser` (`…09`: 310 trades,
+  -450,822 all time on 9M volume, counted as losing) and `fixture-volume-loser` (`…10`: 1,852 trades, -3,375,170 on 267M
+  volume, a high-volume trader by the volume rule though it is losing). Neither is followed.
 - **Combos:** `…05`'s combos are a real combo's shape (legs re-dated to 2026-11-25): one backed ("Yes"), the same held as
   "No" (betting against it), and one with a tennis leg; only the first should show.
 - **Tracking:** `prev-fantasy2.json`'s picks are synthetic: one settled from `…05`'s own resolved (lost) position, one from a

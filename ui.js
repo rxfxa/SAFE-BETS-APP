@@ -17,6 +17,9 @@
 //   SB.ui.split({left, right, rows})               two-sided percentage bars (Sharp Board)
 //   SB.ui.table({cols, rows, sort, name})          sortable heat table; header buttons carry data-ui-sort="name|k"
 //   SB.ui.tiles([[label, value, hl?]])             small stat tiles
+//   SB.ui.grade(g, big)                            matchup grade chip (A+ .. C-) from SB.grades.grade(); green = soft spot, grey C = no edge
+//   SB.ui.strip(cells)                             hit-rate strip: STREAK · L5 · L10 · L20 · SEASON (cells from SB.grades.hist())
+//   SB.ui.read(text, kicker)                       "◆ The read": the plain-language paragraph (SB.grades.read())
 //   SB.ui.empty(text), SB.ui.esc(s), SB.ui.fair(p) (fair American odds text), SB.ui.pays(p, stake=100) (fair payout text)
 (function () {
   const SB = window.SB;
@@ -75,7 +78,7 @@
     return `<span class="ui-team${big ? ' lg' : ''}" style="--h:${hue(abbr)}" aria-hidden="true">${esc(String(abbr || '').slice(0, 4))}</span>`;
   }
   // o: {id, first, last, team, pos, matchup, when, market, marketEm, chance, hits:[bool], hitLabel, matchupScore, matchupLabel,
-  //     back:{rows:[[k, v]], note}, actions:[{label, attr, value, cta?}] (rendered on both faces), flipLabel}
+  //     grade (SB.grades.grade(), a chip by the matchup), back:{rows:[[k, v]], note}, actions:[{label, attr, value, cta?}] (rendered on both faces), flipLabel}
   function propCard(o) {
     const h = hue(o.team), ch = num(o.chance) ? o.chance : null, ms = num(o.matchupScore) ? Math.round(o.matchupScore) : null;
     const act = (o.actions || []).map(a => `<button type="button" class="${a.cta ? 'ui-cta' : 'ui-ghost'} sm" data-${esc(a.attr)}="${esc(a.value)}">${esc(a.label)}</button>`).join('');
@@ -87,7 +90,7 @@
     <div class="mk2"><div class="mkt"><span class="t">${o.marketEm ? `<em>${esc(o.marketEm)}</em> ` : ''}${esc(o.market || '')}</span><span class="odds" title="fair odds from the model's chance">${esc(fair(ch))}</span></div>
       <div class="pay">Model chance ${ch == null ? '—' : Math.round(ch * 100) + '%'} · ${esc(pays(ch))} at fair odds</div></div>
     <div class="st2"><div><div class="ui-lbl">Hit rate</div><div class="ui-big">${o.hits && o.hits.length ? Math.round(o.hits.filter(Boolean).length / o.hits.filter(x => x != null).length * 100) || 0 : '—'}<small>%</small></div>${dots(o.hits)}<div class="ui-muted" style="font-size:12px;margin-top:4px">${esc(o.hitLabel || '')}</div></div>
-      <div><div class="ui-lbl">Matchup</div><div class="ui-big">${ms == null ? '—' : ms}</div>${meter(ms)}<div class="ui-muted tone-${tone(ms)}" style="font-size:12px;margin-top:4px">${esc(o.matchupLabel || '')}</div></div></div>
+      <div><div class="ui-lbl">Matchup${o.grade ? ` ${grade(o.grade)}` : ''}</div><div class="ui-big">${ms == null ? '—' : ms}</div>${meter(ms)}<div class="ui-muted tone-${tone(ms)}" style="font-size:12px;margin-top:4px">${esc(o.matchupLabel || '')}</div></div></div>
     <div class="ft"><button type="button" class="ui-link" data-ui-flip="${id}" aria-label="Show the full matchup for ${esc((o.first || '') + ' ' + (o.last || ''))}">⟳ ${esc(o.flipLabel || 'Flip for the full matchup')}</button>${act}</div>
   </div>
   <div class="f back" aria-hidden="true" inert>
@@ -102,20 +105,36 @@
     const row = (l, r, label, b) => `<div class="ui-split" style="margin-top:10px"><span class="pct" style="opacity:${l >= r ? 1 : .55}">${Math.round(l)}<small>%</small></span><div><div class="ui-lbl" style="text-align:center;margin-bottom:6px">${esc(label)}</div><div class="track${b ? ' b' : ''}"><i style="width:${Math.max(0, Math.min(100, r))}%"></i></div></div><span class="pct" style="opacity:${r >= l ? 1 : .55}">${Math.round(r)}<small>%</small></span></div>`;
     return `<div>${(o.rows || []).map((x, i) => row(x.l, x.r, x.label, i % 2 === 1)).join('')}</div>`;
   }
-  // cols: [{k, label, num?, heat?, fmt?(v,row)}]; rows: objects (row.html for the first column, else row[k]); sort {k, dir}
+  // cols: [{k, label, num?, heat?, fmt?(v,row), html? (fmt returns escaped HTML)}]; rows: objects (row.html for the first column, else row[k]); sort {k, dir}
   function table(o) {
     const cols = o.cols || [], rows = o.rows || [], sk = o.sort && o.sort.k;
     const rng = {};
     for (const c of cols) if (c.heat) { const v = rows.map(r => r[c.k]).filter(num); rng[c.k] = v.length ? [Math.min(...v), Math.max(...v)] : null; }
     const heat = (c, v) => { const R = rng[c.k]; if (!R || !num(v) || R[1] <= R[0]) return ''; const t = (v - R[0]) / (R[1] - R[0]); return ` style="background:rgba(var(--acc-rgb),${(0.05 + 0.5 * t).toFixed(3)})"`; };
     const th = cols.map(c => `<th class="${c.k === sk ? 'on' : ''}" scope="col">${c.sort === false ? esc(c.label) : `<button type="button" data-ui-sort="${esc(o.name)}|${esc(c.k)}">${esc(c.label)}${c.k === sk ? (o.sort.dir < 0 ? ' ↓' : ' ↑') : ''}</button>`}</th>`).join('');
-    const tr = rows.map(r => `<tr>${cols.map((c, i) => { const v = r[c.k]; const txt = i === 0 && r.html ? r.html : esc(c.fmt ? c.fmt(v, r) : v == null ? '—' : v); return `<td${c.heat ? heat(c, v) : ''}>${txt}</td>`; }).join('')}</tr>`).join('');
+    const tr = rows.map(r => `<tr>${cols.map((c, i) => { const v = r[c.k]; const txt = i === 0 && r.html ? r.html : c.html && c.fmt ? c.fmt(v, r) : esc(c.fmt ? c.fmt(v, r) : v == null ? '—' : v); return `<td${c.heat ? heat(c, v) : ''}>${txt}</td>`; }).join('')}</tr>`).join('');
     return `<div class="ui-tablewrap"><table class="ui-table"><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table></div>`;
   }
   function tiles(list) {
     return `<div class="ui-tiles">${(list || []).map(([l, v, hl]) => `<div class="ui-tile${hl ? ' hl' : ''}"><span class="ui-lbl">${esc(l)}</span><b>${esc(v)}</b></div>`).join('')}</div>`;
   }
   const empty = t => `<div class="ui-empty">${esc(t)}</div>`;
+  function grade(g, big) {
+    if (!g || !g.letter) return `<span class="ui-grade t-n${big ? ' lg' : ''}" title="No matchup grade">—</span>`;
+    return `<span class="ui-grade t-${esc(g.tier)}${big ? ' lg' : ''}" title="${esc(g.why || '')}">${esc(g.letter)}</span>`;
+  }
+  function strip(cells) {
+    if (!cells || !cells.length) return '';
+    return `<div class="ui-strip" role="list">${cells.map(c => {
+      if (c.k === 'streak') {
+        const s = c.streak, txt = s == null ? '—' : s > 0 ? s + '✓' : -s + '✕';
+        return `<div class="c ${s == null ? '' : s > 0 ? 'hit' : 'miss'}" role="listitem" aria-label="${esc(s == null ? 'No streak' : s > 0 ? `Cleared ${s} in a row` : `Missed ${-s} in a row`)}"><span class="l">Streak</span><b>${esc(txt)}</b><span class="n">${s == null ? '' : s > 0 ? 'in a row' : 'missed'}</span></div>`;
+      }
+      const r = c.n ? c.h / c.n : null, t = r == null ? '' : r >= 0.6 ? 'hit' : r < 0.4 ? 'miss' : 'mid';
+      return `<div class="c ${t}" role="listitem" aria-label="${esc(`${c.label}: ${c.h} of ${c.n}`)}"><span class="l">${esc(c.label)}</span><b>${r == null ? '—' : Math.round(r * 100)}<small>${r == null ? '' : '%'}</small></b><span class="n">${c.n ? `${c.h}/${c.n}` : ''}</span></div>`;
+    }).join('')}</div>`;
+  }
+  const read = (text, kicker) => (text ? `<div class="ui-read"><div class="k"><span aria-hidden="true">◆</span> ${esc(kicker || 'The read')}</div><p>${esc(text)}</p></div>` : '');
 
   // flip cards (keyboard and pointer); the hidden face is inert so it never takes focus
   document.addEventListener('click', e => {
@@ -127,5 +146,5 @@
     const tgt = (on ? B : F).querySelector('[data-ui-flip]'); if (tgt) setTimeout(() => tgt.focus(), 60);
   });
 
-  SB.ui = { esc, hue, tone, fair, pays, page, pills, seg, select, dots, meter, verdict, factors, gameLog, propCard, team, split, table, tiles, empty };
+  SB.ui = { esc, hue, tone, fair, pays, page, pills, seg, select, dots, meter, verdict, factors, gameLog, propCard, team, split, table, tiles, empty, grade, strip, read };
 })();

@@ -507,6 +507,29 @@ h2{font:700 19px/1.2 'Rubik',sans-serif!important;letter-spacing:-.01em}
 .ui-badge.good{background:rgba(0,212,146,.15);color:var(--good)}.ui-badge.mid{background:rgba(255,184,0,.14);color:var(--mid)}.ui-badge.bad{background:rgba(241,30,132,.15);color:#ff5aa8}
 .ui-team{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;font:800 11px var(--fui);letter-spacing:.02em;color:#fff;background:hsl(var(--h) 55% 24%);border:1.5px solid hsl(var(--h) 70% 55% / .7)}
 .ui-team.lg{width:64px;height:64px;font-size:17px}
+.ui-grade{display:inline-grid;place-items:center;min-width:30px;height:24px;padding:0 6px;border-radius:7px;font:800 13px var(--fmono);letter-spacing:-.02em;vertical-align:middle;border:1px solid transparent}
+.ui-grade.lg{min-width:58px;height:52px;border-radius:12px;font-size:26px}
+.ui-grade.t-a{background:rgba(49,217,119,.16);color:#31d977;border-color:rgba(49,217,119,.45)}
+.ui-grade.t-b{background:rgba(255,255,255,.07);color:#e6ebf2;border-color:rgba(255,255,255,.16)}
+.ui-grade.t-c,.ui-grade.t-n{background:rgba(255,255,255,.035);color:#8b909a;border-color:rgba(255,255,255,.08)}
+.ui-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(58px,1fr));gap:6px}
+.ui-strip .c{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid var(--hair)}
+.ui-strip .l{font:700 10px var(--fmono);letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.ui-strip b{font:800 18px var(--fmono);color:#fff}.ui-strip b small{font-size:11px;color:var(--dim)}
+.ui-strip .n{font:500 11px var(--fmono);color:var(--dim);min-height:13px}
+.ui-strip .c.hit{background:rgba(49,217,119,.1);border-color:rgba(49,217,119,.35)}.ui-strip .c.hit b{color:#31d977}
+.ui-strip .c.miss{background:rgba(255,93,115,.08);border-color:rgba(255,93,115,.3)}.ui-strip .c.miss b{color:#ff5d73}
+.ui-read{padding:14px 16px;border-radius:14px;background:rgba(49,217,119,.05);border:1px solid rgba(49,217,119,.22)}
+.ui-read .k{font:800 11px var(--fmono);letter-spacing:.12em;text-transform:uppercase;color:#31d977;margin-bottom:6px}
+.ui-read p{margin:0;color:var(--mute);font:500 14px/1.55 var(--fui)}
+.ui-four{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ui-four>.sq{padding:14px;border-radius:14px;background:rgba(255,255,255,.03);border:1px solid var(--hair);min-width:0}
+.ui-four>.sq.w{grid-column:1/-1}
+.ui-four .hd{display:flex;align-items:center;gap:8px;font:800 11px var(--fmono);letter-spacing:.1em;text-transform:uppercase;color:var(--dim);margin-bottom:10px}
+.ui-four .hd i{font-style:normal;color:#31d977}
+.ui-four .gr{display:flex;gap:12px;align-items:center}.ui-four .gr p,.ui-four .pj p{margin:0;color:var(--mute);font:500 13px/1.45 var(--fui)}
+.ui-four .pj b{font:800 26px var(--fmono);color:#fff}.ui-four .pj b small{font-size:13px;color:var(--dim);margin-left:3px}
+@media (max-width:560px){.ui-four{grid-template-columns:1fr}}
 .ui-dots{display:inline-flex;flex-wrap:wrap;gap:4px;vertical-align:middle}
 .ui-dots i{width:9px;height:9px;border-radius:50%;background:var(--good)}.ui-dots i.x{background:var(--bad)}.ui-dots i.n{background:rgba(255,255,255,.2)}
 .ui-meter{display:flex;gap:3px;width:100%;min-width:70px}
@@ -2847,6 +2870,7 @@ window.__fm2={legMeta,legRho,jointP,bvnP,gameJoint,helpPairs,helpGroups,sgpTicke
 })();
 </script>
 <script src="ui.js"></script>
+<script src="grades.js"></script>
 <script src="tiers.js"></script>
 <script src="soccer.js"></script>
 <script src="sim.js"></script>

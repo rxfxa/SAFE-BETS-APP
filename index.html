@@ -1572,6 +1572,7 @@ const sportIco=sp=>TAB_ICON[sp]?`<svg class="spi" viewBox="0 0 24 24" aria-hidde
 function ticketPool(o,hours){
   const pool=[];const lim=now()+hours*3600e3;
   if(!o.noProps)for(const pl of (DATA.players||[])){const g=gameById(pl.gid);if(!g||!openG(g)||startMs(g)>lim||!o.sports.includes(g.sport)||pl.status!=='active'||(o.gids&&!o.gids.includes(g.id)))continue;
+    if(o.lineup&&!inLineup(pl,g))continue;  // current lineups: NBA players who sat his team's last game or played under 10 minutes are left out
     const legs=playerLegs(pl).filter(x=>x.p>=o.minP);if(!legs.length)continue;
     // floor mode: safest line that still clears minP is the highest number with p>=minP; yield mode: line closest to target
     const L=o.target?legs.reduce((b,x)=>Math.abs(x.p-o.target)<Math.abs(b.p-o.target)?x:b):legs.sort((a,b)=>a.p-b.p)[0];
@@ -1626,17 +1627,26 @@ function ticketCard(id,title,T,sub){
 function lineupBanner(){const lu=DATA.lineups||{},t=Math.max(Date.parse(lu.checked)||0,Date.parse(INJ_LAST&&INJ_LAST.updated)||0);
   const chk=t?new Date(t).toLocaleString([], {weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):null,old=t&&now()-t>36*3600e3;
   return `<div class="lineup"><span>📋</span><div>${chk?`<b>Injury report checked ${esc(chk)}.</b> `:'<b>Built on normal / recent lineups.</b> '}${old?'<b style="color:var(--no)">That is over a day old: check the latest report before betting.</b> ':''}Re-checked once a day by the morning run. Players ruled out are removed; questionable ones are left out of the auto parlays. Player lines without a posted prop use season averages.</div></div>`;}
+// current lineup check from the last box scores (nbalast4.json): a player who sat his team's last game, or played under 10 minutes, is out of the lineup
+function inLineup(pl,g){if(g.sport!=='nba')return true;const l=last4Of(pl.team,pl.name);if(!l||!l.rows.length)return true;const r=l.rows[l.rows.length-1];return !r.dnp&&(r.min==null||r.min>=10);}
+// Fantasy parlays (owner, 2026-12-18): every leg on ONE Los Angeles day, current lineups only; when that day's games are too few
+// the slip is filled with more legs per game (same game legs), up to the whole slip on one game
+function fzBuild(o){const base=o.perGame;let best=null;
+  for(let d=0;d<8;d++){const day=dayOf(now()+d*864e5),gids=DATA.games.filter(g=>o.sports.includes(g.sport)&&openG(g)&&dayOf(startMs(g))===day).map(g=>g.id);if(!gids.length)continue;
+    for(const pg of [...new Set([base,base+2,base+5,o.n].filter(x=>x<=Math.max(base,o.n)))]){const T=buildTicket({...o,gids,perGame:pg,wide:true,lineup:true});T.day=day;T.sgpFill=pg>base;if(!best||T.legs.length>best.legs.length)best=T;if(T.legs.length>=o.n)return T;}}
+  return best||{legs:[],p:0,n:o.n,hours:0};}
+const fzDayNote=T=>T.day?`All legs on ${esc(new Date(T.day+'T12:00:00').toLocaleDateString([], {weekday:'long',month:'short',day:'numeric'}))} · current lineups${T.sgpFill?' · more legs per game (same game legs) to fill the slip':''}.`:'';
 function renderFantasy(){
   const minP=fz.safe==='safer'?.8:.7;
-  const F=buildTicket({n:fz.n,sports:fz.sports,minP,propsOnly:false,perPlayer:1,perGame:fz.sports.length===1?3:2,seed:fzSeed});
+  const F=fzBuild({n:fz.n,sports:fz.sports,minP,propsOnly:false,perPlayer:1,perGame:fz.sports.length===1?3:2,seed:fzSeed});
   const allS=[['nba','NBA'],['nhl','NHL'],['soccer','Soccer'],['nfl','NFL'],['ncaaf','College FB']];
   let html=updatedLine()+`<h2>Fantasy parlay <small>mix any sports · 5 to 15 legs</small></h2>${lineupBanner()}
    <div class="fbox"><div class="ctrl"><div><div class="big mono" id="fzN">${fz.n}</div><div style="font-size:13px;color:var(--dim);font-weight:700">LEGS</div></div><input type="range" id="fzR" min="5" max="15" value="${fz.n}"></div>
    <div class="sec" style="margin-top:14px">Sports <span style="text-transform:none;letter-spacing:0;font-weight:600">· tap one to show only that sport, tap more to add</span></div><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="chip ${fz.sports.length===5?'on':''}" data-fs="all">All</button>${allS.map(([k,l])=>`<button class="chip ${fz.sports.includes(k)&&fz.sports.length<5?'on':''}" data-fs="${k}">${sportIco(k)}${l}</button>`).join('')}</div>
    <div class="sec" style="margin-top:14px">Style</div><div class="seg" id="fzSafe"><button data-v="safer" class="${fz.safe==='safer'?'on':''}">Safer legs</button><button data-v="balanced" class="${fz.safe==='balanced'?'on':''}">Bigger payout</button></div></div>`;
-  html+=ticketCard('fantasy',`Your ${fz.n}-leg fantasy parlay`,F,'')+`<button class="btn full ghost" id="fzNew" style="margin-bottom:6px">🔀 New mix</button>`;
-  const HY=[5,10,15].map(n=>buildTicket({n,sports:fz.sports,minP:.6,target:.7,propsOnly:false,perPlayer:1,perGame:fz.sports.length===1?3:2,seed:fzSeed}));
-  html+=`<h2>High-yield tickets <small>${fz.sports.length===5?'mixed sports':fz.sports.map(s=>(allS.find(a=>a[0]===s)||[,s])[1]).join(' + ')} · bigger payouts</small></h2><div class="grid">${HY.map((T,i)=>ticketCard('hy'+[5,10,15][i],`High yield · ${[5,10,15][i]} legs`,T,'Legs around 70% each. Long shots by design, with a real payout if it lands.')).join('')}</div>
+  html+=ticketCard('fantasy',`Your ${fz.n}-leg fantasy parlay`,F,fzDayNote(F))+`<button class="btn full ghost" id="fzNew" style="margin-bottom:6px">🔀 New mix</button>`;
+  const HY=[5,10,15].map(n=>fzBuild({n,sports:fz.sports,minP:.6,target:.7,propsOnly:false,perPlayer:1,perGame:fz.sports.length===1?3:2,seed:fzSeed}));
+  html+=`<h2>High-yield tickets <small>${fz.sports.length===5?'mixed sports':fz.sports.map(s=>(allS.find(a=>a[0]===s)||[,s])[1]).join(' + ')} · bigger payouts</small></h2><div class="grid">${HY.map((T,i)=>ticketCard('hy'+[5,10,15][i],`High yield · ${[5,10,15][i]} legs`,T,'Legs around 70% each. Long shots by design, with a real payout if it lands. '+fzDayNote(T))).join('')}</div>
    <div class="note">Every extra leg cuts the chance of hitting. Treat 10 and 15 leggers as small-stake lottery tickets.</div>`;
   html+=sgpHTML(allS)+helpHTML()+megaHTML()+stackHTML()+recLegsHTML()+recsHTML(id=>!/^mp-|^up|^pt-|^f2-|^nd-/.test(id));
   $('main').innerHTML=html;wireFz();

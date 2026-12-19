@@ -160,8 +160,10 @@
   }
   function hitsFor(vals, thr) {
     const l5 = vals.slice(-5), l10 = vals.slice(-10), ok = x => x.v >= thr;
-    const h5 = l5.filter(ok).length, h10 = l10.filter(ok).length;
-    return { hits5: l5.map(ok), h5, n5: l5.length, h10, n10: l10.length, avg5: l5.length ? l5.reduce((a, x) => a + x.v, 0) / l5.length : null };
+    const h5 = l5.filter(ok).length, h10 = l10.filter(ok).length, l20 = vals.slice(-20);
+    let sk = 0; const lastOk = vals.length ? ok(vals[vals.length - 1]) : null;
+    for (let i = vals.length - 1; i >= 0 && ok(vals[i]) === lastOk; i--) sk++;
+    return { hits5: l5.map(ok), h5, n5: l5.length, h10, n10: l10.length, h20: l20.filter(ok).length, n20: l20.length, streak: vals.length ? (lastOk ? sk : -sk) : null, avg5: l5.length ? l5.reduce((a, x) => a + x.v, 0) / l5.length : null };
   }
   function compute(day) {
     const D = SB.DATA || {}, games = E.dayGames(day), G = new Map(games.map(g => [g.id, g]));
@@ -220,6 +222,13 @@
   // ---------- sorting ----------
   const nl = (a, b, f) => { const x = f(a), y = f(b); return x == null && y == null ? 0 : x == null ? 1 : y == null ? -1 : y - x; };
   const rate5 = x => (x.n5 ? x.h5 / x.n5 : null), rate10 = x => (x.n10 ? x.h10 / x.n10 : null), muS = x => (x.mu ? x.mu.s : null);
+  // matchup grade A+ .. C- against the defense he faces (grades.js); kept on the item once season.json is in
+  function gradeOf(it) {
+    const G = SB.grades; if (!G || G.status() !== 'ok') return null;
+    if (!it._grd) { const og = it.g.home.abbr === it.opp ? it.g.home : it.g.away; it._gr = G.grade({ sp: it.sp, opp: it.opp, oppName: og.name, pos: it.pos, stat: it.stat, under: false }); it._grd = true; }
+    return it._gr;
+  }
+  const gradeS = it => { const g = gradeOf(it); return g ? 9 - SB.grades.LETTERS.indexOf(g.letter) : null; };
   // a 2-of-2 is not a better hit rate than 9 of 10: samples under MINN games rank after the full ones (then no log at all)
   const MINN5 = 3, MINN10 = 5, tier5 = x => (x.n5 >= MINN5 ? 0 : x.n5 ? 1 : 2);
   const tie = (a, b) => b.p - a.p || a.start - b.start || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
@@ -352,12 +361,13 @@
     const lab = `His last ${l5.length}${src ? ' (researched form file, not box scores)' : ''} against ${ln}, cleared ${hit}: ` + l5.map(x => `${x.v}${x.o ? ' vs ' + x.o : ''}`).join(', ');
     return `<div class="ins-l5" role="img" aria-label="${esc(lab)}"><span class="ui-lbl">Last ${l5.length} · vs ${esc(ln)}${src}</span><span class="g">${l5.map(x => `<span class="${x.v >= it.thr ? 'h' : 'm'}"><b>${esc(Number.isInteger(x.v) ? x.v : f1(x.v))}</b><i>${esc(String(x.o || '').slice(0, 4))}</i></span>`).join('')}</span></div>`;
   }
+  const ordOf = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
   function cardHTML(it) {
     const html = U.propCard({
       id: it.id, first: it.first, last: it.last, team: it.team, pos: it.pos, matchup: it.matchup, when: it.when,
       market: it.market, marketEm: it.marketEm, chance: it.p, hits: it.hits5, hitLabel: hitLabel(it),
       matchupScore: it.mu ? it.mu.s : null, matchupLabel: it.mu ? it.mu.label : it.muWhy,
-      back: { rows: backOf(it), note: noteOf(it) }, flipLabel: 'Full matchup',
+      grade: gradeOf(it), back: { rows: backOf(it).concat(gradeOf(it) ? [['Defense grade', `${gradeOf(it).letter} · ${gradeOf(it).opp} ${ordOf(gradeOf(it).rank)} of ${gradeOf(it).of}`]] : []), note: noteOf(it) }, flipLabel: 'Full matchup',
       actions: [{ label: '+ Slip', attr: 'ins-slip', value: it.id, cta: true }, { label: 'Analyze', attr: 'ins-an', value: it.id }],
     });
     const nm = esc(`${it.name} ${it.td ? 'anytime TD' : it.thr + '+ ' + (E.STATN[it.stat] || it.stat)}`);
@@ -367,8 +377,9 @@
       .replace('<div class="ft">', () => strip + '<div class="ft">')   // the first .ft is the front face's footer
       .replace(/data-ins-slip="/g, () => `data-ins-name="${nm}" data-ins-slip="`);
   }
+  function needGrades() { if (SB.grades && SB.grades.status() === 'idle') SB.grades.need(() => { if (showing()) SB.render(); }); }
   function renderInsights(main, params) {
-    css(); applyParams('insights', params); needSeason(); needFT();
+    css(); applyParams('insights', params); needSeason(); needFT(); needGrades();
     const day = dayKey(st.day), B = board(day);
     let list = B.items.slice();
     if (st.sport !== 'all') list = list.filter(x => x.sp === st.sport);
@@ -400,7 +411,9 @@
     { k: 'line', label: 'Line', fmt: (v, r) => r.lineTxt },
     { k: 'p', label: 'Model %', heat: true, fmt: v => pct(v) },
     { k: 'fair', label: 'Fair odds', fmt: v => U.fair(v) },
-    { k: 'hit', label: 'Hit L5 · L10', heat: true, fmt: (v, r) => (r.n5 ? `${r.h5}/${r.n5} · ${r.h10}/${r.n10}` : '—') },
+    { k: 'grade', label: 'Grade', heat: true, html: true, fmt: (v, r) => U.grade(r.gr) },
+    { k: 'hit', label: 'Hit L5 · L10 · L20', heat: true, fmt: (v, r) => (r.n5 ? `${r.h5}/${r.n5} · ${r.h10}/${r.n10} · ${r.h20}/${r.n20}` : '—') },
+    { k: 'streak', label: 'Streak', fmt: v => (v == null || v === 0 ? '—' : v > 0 ? v + '✓' : -v + '✕') },
     { k: 'avg5', label: 'Avg L5', fmt: v => f1(v) },
     { k: 'savg', label: 'Season avg', fmt: v => f1(v) },
     { k: 'mu', label: 'Matchup', heat: true, fmt: (v, r) => (v == null ? '—' : `${v} ${r.muLabel}`) },
@@ -410,7 +423,7 @@
     return {
       html: `<button type="button" class="ins-pbtn" data-ins-row="${i}" aria-label="${esc(`Analyze ${it.name} ${it.td ? 'anytime TD' : it.thr + '+ ' + (E.STATN[it.stat] || it.stat)}`)}"><span class="pn">${esc(it.name)}</span><span class="pt">${esc(it.team)}${it.pos ? ' · ' + esc(it.pos) : ''} · ${esc(SPN[it.sp] || it.sp)}</span></button>`,
       name: it.name, game: it.start, gameTxt: it.matchup, market: it.market, line: it.td ? 0.5 : it.thr, lineTxt: it.lineTxt, p: it.p, fair: it.p,
-      hit: rate10(it), h5: it.h5, n5: it.n5, h10: it.h10, n10: it.n10, avg5: it.avg5, savg: it.savg, mu: muS(it), muLabel: it.mu ? it.mu.label.replace(' matchup', '') : '', it,
+      hit: rate10(it), h5: it.h5, n5: it.n5, h10: it.h10, n10: it.n10, h20: it.h20, n20: it.n20, streak: it.streak, grade: gradeS(it), gr: gradeOf(it), avg5: it.avg5, savg: it.savg, mu: muS(it), muLabel: it.mu ? it.mu.label.replace(' matchup', '') : '', it,
     };
   }
   function sortRows(rows, s) {
@@ -439,7 +452,7 @@
     return { B, base, rows, stats, teams, stat, team };
   }
   function renderExplorer(main, params) {
-    css(); applyParams('explorer', params); needSeason(); needFT();
+    css(); applyParams('explorer', params); needSeason(); needFT(); needGrades();
     const x = st.x, R = explorerRows(), view = R.rows.slice(0, +x.rows || 25);
     EXROWS = view;
     view.forEach((r, i) => { r.html = r.html.replace(/data-ins-row="\d+"/, `data-ins-row="${i}"`); });
@@ -447,16 +460,16 @@
       sub: 'The whole slate in one table: the model chance and its fair odds, how often he cleared this line lately, and the matchup. Sort any column; tap a player to analyze the prop.' });
     const statOpts = [['all', 'All stats']].concat(R.stats.sort((a, b) => (MKT[a] || a).localeCompare(MKT[b] || b)).map(s => [s, MKT[s] || s]));
     const ctrl = `<div class="ins-ctrl">${U.select({ label: 'Day', value: x.day, options: dayOpts(), name: 'exp-day' })}${U.select({ label: 'Stat', value: R.stat, options: statOpts, name: 'exp-stat' })}${U.select({ label: 'Team', value: R.team, options: [['all', 'All teams']].concat(R.teams.map(t => [t, t])), name: 'exp-team' })}${U.select({ label: 'Min chance', value: String(+x.minp || 0), options: [['0', 'Any'], ['0.5', '50%+'], ['0.6', '60%+'], ['0.7', '70%+'], ['0.8', '80%+']], name: 'exp-minp' })}${U.select({ label: 'Lines', value: x.lines, options: [['main', 'Main line'], ['all', 'Every line']], name: 'exp-lines' })}${U.select({ label: 'Rows', value: String(x.rows), options: [['25', '25'], ['50', '50'], ['100', '100']], name: 'exp-rows' })}</div>${sportPills(R.base, x.sport, 'exp-sport')}`;
-    const seg = U.seg([{ k: 'hit', label: 'Hit %' }, { k: 'mu', label: 'Matchup' }], x.sort.k === 'mu' ? 'mu' : x.sort.k === 'hit' ? 'hit' : '', 'exp-rank');
+    const seg = U.seg([{ k: 'hit', label: 'Hit %' }, { k: 'grade', label: 'Grade' }, { k: 'mu', label: 'Matchup' }], ['mu', 'hit', 'grade'].includes(x.sort.k) ? x.sort.k : '', 'exp-rank');
     const table = view.length ? U.table({ cols: COLS, rows: view, sort: x.sort, name: 'exp' }) : U.empty('No props match these filters.');
     main.innerHTML = `<div class="ui-page ins-root" data-ins="explorer">${head}${ctrl}${honest()}${seasonWarn()}
 <section class="ui-card ins-tcard" aria-label="Prop table"><div class="ins-tbar"><span class="ui-lbl">Analyze props<span class="n">${R.rows.length} prop${R.rows.length === 1 ? '' : 's'}</span></span>${seg}</div>${table}
-<div class="ins-foot"><span class="ui-note">Showing ${view.length} of ${R.rows.length}${R.rows.length > view.length ? ' · raise Rows to see more' : ''}. Hit: games cleared at this line, last 5 · last 10 (n shown).</span><span class="ui-row"><button type="button" class="ui-ghost sm" data-ins-copy="1">Copy table</button><button type="button" class="ui-link" data-ins-go="insights">Card board →</button></span></div></section>
+<div class="ins-foot"><span class="ui-note">Showing ${view.length} of ${R.rows.length}${R.rows.length > view.length ? ' · raise Rows to see more' : ''}. Hit: games cleared at this line, last 5 · 10 · 20 (n shown; NBA / NHL logs keep 15). Streak: games in a row cleared (✓) or missed (✕). Grade: the defense he faces, A+ (gives up the most of this stat to his position) to C- (the least); green = soft spot, grey C = no edge.</span><span class="ui-row"><button type="button" class="ui-ghost sm" data-ins-copy="1">Copy table</button><button type="button" class="ui-link" data-ins-go="insights">Card board →</button></span></div></section>
 <p class="ui-note">Model % is a model estimate (season average with recent form at 30%, the game's price and blowout risk). Fair odds are what that chance is worth, not a book price. Hit ranking: samples under ${MINN10} games come after the rest. Matchup "—": no game price yet, or a sport we don't rate (NHL, soccer).</p></div>`;
   }
   function copyTable() {
-    const head = ['Player', 'Team', 'Game', 'Market', 'Line', 'Model %', 'Fair odds', 'Hit L5', 'Hit L10', 'Avg L5', 'Season avg', 'Matchup'];
-    const lines = [head.join('\t')].concat(EXROWS.map(r => [r.name, r.it.team, r.gameTxt, r.market, r.lineTxt, pct(r.p), U.fair(r.p), r.n5 ? `${r.h5}/${r.n5}` : '', r.n10 ? `${r.h10}/${r.n10}` : '', f1(r.avg5), f1(r.savg), r.mu == null ? '' : `${r.mu} ${r.muLabel}`].join('\t')));
+    const head = ['Player', 'Team', 'Game', 'Market', 'Line', 'Model %', 'Fair odds', 'Grade', 'Hit L5', 'Hit L10', 'Hit L20', 'Streak', 'Avg L5', 'Season avg', 'Matchup'];
+    const lines = [head.join('\t')].concat(EXROWS.map(r => [r.name, r.it.team, r.gameTxt, r.market, r.lineTxt, pct(r.p), U.fair(r.p), r.gr ? r.gr.letter : '', r.n5 ? `${r.h5}/${r.n5}` : '', r.n10 ? `${r.h10}/${r.n10}` : '', r.n20 ? `${r.h20}/${r.n20}` : '', r.streak ? (r.streak > 0 ? r.streak + ' hit' : -r.streak + ' missed') : '', f1(r.avg5), f1(r.savg), r.mu == null ? '' : `${r.mu} ${r.muLabel}`].join('\t')));
     const fail = () => SB.toast("Couldn't copy: your browser blocked the clipboard. Select the table and copy it instead.", 4000);
     try {
       if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') { fail(); return; }

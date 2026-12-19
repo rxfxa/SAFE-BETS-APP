@@ -10,9 +10,10 @@
   if (!SB || !(SB.version >= 2) || !SB.ui || !SB.engine) { console.warn('pastslips.js: window.SB v2 API not found'); return; }
   const U = SB.ui, E = SB.engine, esc = U.esc, KEY = 'pastslips';
   const OVER_MS = 6 * 3600e3;   // a leg nobody could grade (no box score) counts as over 6 hours after its start
-  const KIND = { picks: 'My Parlay Picks', fantasy: 'Fantasy Parlay', props: 'NBA Props', upsets: 'Upset Parlays', pattern: 'Weekend Patterns', parlays: 'Best Parlays', soccer: 'Soccer Parlays' };
+  const KIND = { picks: 'My Parlay Picks', fantasy: 'Fantasy Parlay', props: 'NBA Props', upsets: 'Upset Parlays', pattern: 'Weekend Patterns', parlays: 'Best Parlays', soccer: 'Soccer Parlays', fantasy2: 'Fantasy 2.0', nextday: 'Next day parlays' };
   const NAMED = { 'trend-mixed': 'Trend parlay', fantasy: 'Fantasy ticket', sgp: 'Same game parlay', mega20: '20-leg safest combo', stk: 'Duo / trio stack',
-    rec4: '4-leg reception parlay', pairs: 'Paired parlay', 'pt-crazy3': '3-upset lotto', 'pt-crazy5': 'Full chaos 5', 'pt-runs': 'Unbeaten runs end', 'pt-steady': 'The steady weekend' };
+    rec4: '4-leg reception parlay', pairs: 'Paired parlay', 'pt-crazy3': '3-upset lotto', 'pt-crazy5': 'Full chaos 5', 'pt-runs': 'Unbeaten runs end', 'pt-steady': 'The steady weekend',
+    'f2-bench3': 'Sneaky bench 3', 'f2-bench5': 'Sneaky bench 5', 'f2-nextman': 'Next man up' };
   const st = { day: null };
 
   const pct = p => (!(p > 0 && p < 1) ? '' : p >= 0.01 ? Math.round(p * 100) + '%' : p >= 0.001 ? (p * 100).toFixed(1) + '%' : '<0.1%');
@@ -33,16 +34,14 @@
   const today = () => E.dayOf(Date.now());
   const dayBefore = d => new Date(Date.parse(d + 'T12:00:00Z') - 86400e3).toISOString().slice(0, 10);
   const graded = L => L.res === true || L.res === false || L.res === 'void' || L.res === 'push';
-  const out = L => L.res === 'void' || L.res === 'push';  // a void (did not play) or pushed leg drops out of the slip
   const legOver = (L, now) => graded(L) || (!!L.start && Date.parse(L.start) + OVER_MS < now);
   // won / lost / void; 'nograde': every game is over and no graded leg missed, but a leg has no box score to grade it
-  // (player legs are graded from box scores for the NBA, NFL, college, NHL and soccer; a name the box score spells another way
-  // stays ungraded); 'pending': not over yet
+  // (a first scorer, or a player the box scores don't list); 'pending': not over yet. A void or pushed leg comes off the slip.
   function resultOf(P, now) {
-    const legs = P.legs || [], live = legs.filter(L => !out(L));
+    const legs = P.legs || [], live = legs.filter(L => L.res !== 'void' && L.res !== 'push');
     if (live.some(L => L.res === false)) return 'lost';
     if (live.length && live.every(L => L.res === true)) return 'won';
-    if (legs.length && legs.every(out)) return 'void';
+    if (legs.length && !live.length) return 'void';
     if (now != null && legs.length && legs.every(L => legOver(L, now)) && live.some(L => L.res === true)) return 'nograde';
     return 'pending';
   }
@@ -57,7 +56,7 @@
   const dayName = d => { try { return new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }); } catch (e) { return d; } };
 
   function legRow(L) {
-    const r = L.res === true ? ['ps-hit', '✓', 'Hit'] : L.res === false ? ['ps-miss', '✗', 'Missed'] : L.res === 'void' ? ['ps-void', '–', 'Void'] : L.res === 'push' ? ['ps-void', '=', 'Push'] : ['ps-void', '·', 'Not graded'];
+    const r = L.res === true ? ['ps-hit', '✓', 'Hit'] : L.res === false ? ['ps-miss', '✗', 'Missed'] : L.res === 'void' ? ['ps-void', '–', 'Void'] : L.res === 'push' ? ['ps-void', '–', 'Push'] : ['ps-void', '·', 'Not graded'];
     return `<li class="${r[0]}"><span class="ps-ic" aria-hidden="true">${r[1]}</span><span class="ps-lb"><span class="ps-sr">${r[2]}: </span>${esc(L.label || '')}${L.actual != null ? `<small>${esc(String(L.actual))}</small>` : L.res == null ? '<small>no box score to grade it</small>' : ''}</span>${pct(L.p) ? `<span class="ps-p" title="The model's chance before the game"><span class="ps-sr">model chance </span>${pct(L.p)}</span>` : '<span class="ps-p"></span>'}</li>`;
   }
   function slipCard(P, now) {
@@ -102,13 +101,13 @@
       body = !anyGraded ? `${paid && days.length > 1 ? `<div class="ui-row" style="margin:4px 0 10px">${U.select({ label: 'Day', value: st.day, options: days.map(d => [d.day, dayName(d.day)]), name: 'ps-day' })}</div>` : ''}${U.empty(`The slips from ${dayName(D.day)} are graded each morning by about 4 AM Pacific. Check back then.`)}` : `${paid && days.length > 1 ? `<div class="ui-row" style="margin:4px 0 10px">${U.select({ label: 'Day', value: st.day, options: days.map(d => [d.day, dayName(d.day)]), name: 'ps-day' })}</div>` : ''}
         ${U.tiles([...(paid && days.length > 1 ? [] : [['Day', dayName(D.day)]]), ['Slips settled', String(S.length)], ['Hit', String(won), won > 0], ['Missed', String(lost)], ['Legs hit', gl.length ? `${hit} of ${gl.length}` : '—']])}
         ${withP ? `<p class="ui-muted" style="margin:8px 0">The model expected about ${exp.toFixed(1)} of the ${withP} priced legs to hit. One day is a small sample.</p>` : ''}
-        ${nog > 0 ? `<p class="ui-muted" style="margin:8px 0">${nog} slip${nog === 1 ? '' : 's'} hit every graded leg but ${nog === 1 ? 'has' : 'have'} a leg with no box score to grade it (the morning run grades player legs from box scores, and leaves one it can't match by name ungraded), so ${nog === 1 ? 'it is' : 'they are'} marked "Not fully graded" and not counted as a hit.</p>` : ''}
+        ${nog > 0 ? `<p class="ui-muted" style="margin:8px 0">${nog} slip${nog === 1 ? '' : 's'} hit every graded leg but ${nog === 1 ? 'has' : 'have'} a leg with no box score to grade it (such as a first scorer, or a player the box scores don't list), so ${nog === 1 ? 'it is' : 'they are'} marked "Not fully graded" and not counted as a hit.</p>` : ''}
         ${hidden > 0 ? `<p class="ui-note" role="note">${hidden} more slip${hidden === 1 ? '' : 's'} from that day ${hidden === 1 ? 'is' : 'are'} not shown: ${hidden === 1 ? 'it has' : 'they have'} a game still to play or a leg still being graded. Past Slips shows a slip only once it is over.</p>` : ''}
         ${S.length ? [...groups.entries()].map(([k, Ps]) => `<h2>${esc(k)} <small>${Ps.length}</small></h2><div class="ps-grid">${Ps.map(P => slipCard(P, now)).join('')}</div>`).join('') : U.empty('None of these slips is settled yet. Check back after the games.')}`;
     }
     const up = SB.paywall && !paid ? `<div class="ui-card" style="margin-top:14px"><div class="ui-lbl">Today's slips</div><p class="ui-muted" style="margin:6px 0 10px">Today's and upcoming slips, My Parlay Picks and the generated parlays come with Betting + Fantasy. This screen shows yesterday's slips once they are settled.</p><button type="button" class="ui-cta sm" data-gotab="plans">See plans</button></div>` : '';
     main.innerHTML = `<div class="ui-page ps-root">${head}${body}${up}
-      <p class="ui-note">Chances are the model's estimates made before the games, never guarantees. Legs are graded by the morning run: game lines from final scores, player legs (NBA, NFL, college, NHL, soccer) from ESPN box scores. A player with no line in the box score counts as not playing (void); a leg shows "not graded" when there is no box score to check yet.</p></div>`;
+      <p class="ui-note">Chances are the model's estimates made before the games, never guarantees. Legs are graded by the morning run: game lines from final scores, player legs (NBA, NFL, college, NHL, soccer) from ESPN box scores. A player with no box-score line did not play, so his leg is void; a leg with no box score to check shows "not graded".</p></div>`;
   }
   document.addEventListener('change', e => {
     const s = e.target.closest && e.target.closest('select[data-ui-select="ps-day"]'); if (!s || SB.tab !== KEY) return;

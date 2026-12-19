@@ -50,7 +50,7 @@
    },
    "want": {
     "res": true,
-    "actual": "65 recyd"
+    "actual": "65 rec yds"
    }
   },
   {
@@ -76,7 +76,7 @@
    },
    "want": {
     "res": false,
-    "actual": "198 pyd"
+    "actual": "198 pass yds"
    }
   },
   {
@@ -102,7 +102,7 @@
    },
    "want": {
     "res": true,
-    "actual": "184 ryd"
+    "actual": "184 rush yds"
    }
   },
   {
@@ -159,7 +159,7 @@
    },
    "want": {
     "res": false,
-    "actual": "0 TD"
+    "actual": "0 TDs"
    }
   },
   {
@@ -185,7 +185,7 @@
    },
    "want": {
     "res": true,
-    "actual": "1 ptd"
+    "actual": "1 pass TD"
    }
   },
   {
@@ -237,7 +237,7 @@
    },
    "want": {
     "res": "void",
-    "actual": "did not play (no line in the box score)"
+    "actual": "did not play (no box-score line)"
    }
   },
   {
@@ -338,7 +338,7 @@
    },
    "want": {
     "res": true,
-    "actual": "3 hpts"
+    "actual": "3 pts"
    }
   },
   {
@@ -364,7 +364,7 @@
    },
    "want": {
     "res": false,
-    "actual": "2 sog"
+    "actual": "2 SOG"
    }
   },
   {
@@ -390,7 +390,7 @@
    },
    "want": {
     "res": "push",
-    "actual": "2 sog"
+    "actual": "2 SOG"
    }
   },
   {
@@ -416,7 +416,7 @@
    },
    "want": {
     "res": true,
-    "actual": "2 sog"
+    "actual": "2 SOG"
    }
   },
   {
@@ -442,7 +442,7 @@
    },
    "want": {
     "res": true,
-    "actual": "2 sot"
+    "actual": "2 SOT"
    }
   },
   {
@@ -468,7 +468,7 @@
    },
    "want": {
     "res": "void",
-    "actual": "did not play (no line in the box score)"
+    "actual": "did not play (no box-score line)"
    }
   }
  ]

@@ -1,0 +1,35 @@
+// Owner tools: a key made on the Plans page signs codes that check out against its public key, and "Text it" / "Email it"
+// hand the code, the web link and the steps to the owner's own Messages / Mail app (sms: / mailto:, nothing sent by the app).
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url'; import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url); const { chromium } = require('playwright');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+let fails = 0; const check = (n, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${n}${info ? ' :: ' + info : ''}`); if (!ok) fails++; };
+const T = { '.js': 'text/javascript', '.json': 'application/json', '.html': 'text/html; charset=utf-8' };
+const srv = http.createServer((q, r) => { const u = decodeURIComponent(new URL(q.url, 'http://x').pathname); const f = path.join(ROOT, u === '/' ? 'index.html' : u);
+  if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': T[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r); });
+await new Promise(r => srv.listen(0, r));
+const b = await chromium.launch(), p = await b.newPage(), errs = []; p.on('pageerror', e => errs.push(String(e)));
+await p.addInitScript(() => { window.__opened = []; const c = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (/^(sms|mailto):/.test(this.href)) return window.__opened.push(this.href); return c.call(this); }; });
+await p.goto(`http://localhost:${srv.address().port}/`); await p.waitForFunction(() => window.SB && SB.goTab, null, { timeout: 30000 });
+await p.evaluate(() => SB.goTab('plans')); await p.waitForSelector('details.pw-own', { timeout: 15000 });
+const open = () => p.evaluate(() => { document.querySelector('details.pw-own').open = true; });
+await open(); await p.click('[data-pw-own="gen"]'); await p.waitForSelector('#pwPub'); await open();
+const pub = JSON.parse(await p.inputValue('#pwPub'));
+await p.fill('#pwLabel', 'Tester 1'); await p.click('[data-pw-own="issue"]'); await p.waitForTimeout(300); await open();
+check('a code needs the tester\'s email', !(await p.$('#pwOut')) && /email/.test(await p.textContent('details.pw-own')));
+await p.fill('#pwEmail', 'Tester@Example.com'); await p.click('[data-pw-own="issue"]'); await p.waitForSelector('#pwOut'); await open();
+const code = await p.inputValue('#pwOut'), [pay, sig] = code.slice(4).split('.');
+check('a code made in Owner tools checks out against the shown public key', crypto.verify('sha256', Buffer.from(pay), { key: crypto.createPublicKey({ key: pub, format: 'jwk' }), dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url')));
+const msg = await p.inputValue('#pwOutMsg');
+check('the message has the code, the email, the web link and the steps', msg.includes(code) && msg.includes('tester@example.com') && msg.includes('https://rxfxa.github.io/SAFE-BETS-APP/') && /Unlock/.test(msg));
+check('the code carries the email\'s hash, not the address', JSON.parse(Buffer.from(pay, 'base64url')).m === crypto.createHash('sha256').update('sb-email-v1:tester@example.com').digest('hex').slice(0, 16) && !Buffer.from(pay, 'base64url').toString().includes('@'));
+await p.fill('#pwTo', '(555) 555-0134'); await p.click('[data-pw-send="sms"]');
+await p.fill('#pwTo', 'tester@example.com'); await p.click('[data-pw-send="mail"]');
+const o = await p.evaluate(() => window.__opened);
+check('Text it opens Messages to that number with the message', /^sms:5555550134[?&]body=/.test(o[0] || '') && decodeURIComponent((o[0] || '').split('body=')[1] || '') === msg, o[0]);
+check('Email it opens Mail to that address with the message', /^mailto:tester%40example\.com\?subject=/.test(o[1] || '') && decodeURIComponent((o[1] || '').split('body=')[1] || '') === msg, o[1]);
+await p.fill('#pwTo', 'not an email'); await p.click('[data-pw-send="mail"]'); await p.waitForTimeout(200);
+check('a bad address is said, nothing opens', (await p.evaluate(() => window.__opened.length)) === 2 && /looks wrong/.test(await p.textContent('details.pw-own')));
+check('no page errors', !errs.length, errs.join(' | '));
+await b.close(); srv.close(); console.log(fails ? `\n${fails} FAILED` : '\nALL PASS'); process.exit(fails ? 1 : 0);

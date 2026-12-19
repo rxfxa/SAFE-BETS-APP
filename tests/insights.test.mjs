@@ -163,10 +163,10 @@ check('tap targets 40px+ (Insights)', small.length === 0, small.slice(0, 5).join
 await page.evaluate(() => SB.goTab('explorer', {}));
 await page.waitForSelector('.ins-root[data-ins="explorer"] .ui-table');
 const ex = await page.evaluate(() => ({ rows: document.querySelectorAll('.ins-root .ui-table tbody tr').length, heads: [...document.querySelectorAll('.ins-root .ui-table th')].map(t => t.textContent.replace(/[↓↑]/g, '').trim()), seg: [...document.querySelectorAll('.ins-root [data-ui-seg]')].map(b => b.textContent + (b.classList.contains('on') ? '*' : '')) }));
-check('explorer: 25 rows and the columns from the spec', ex.rows === 25 && ['Player', 'Game', 'Market', 'Line', 'Model %', 'Fair odds', 'Hit L5 · L10', 'Avg L5', 'Season avg', 'Matchup'].every(h => ex.heads.includes(h)), ex.heads.join('|'));
-check('explorer: HIT % / MATCHUP seg, HIT % on by default', ex.seg.join(',') === 'Hit %*,Matchup', ex.seg.join(','));
+check('explorer: 25 rows and the columns from the spec', ex.rows === 25 && ['Player', 'Game', 'Market', 'Line', 'Model %', 'Fair odds', 'Grade', 'Hit L5 · L10 · L20', 'Streak', 'Avg L5', 'Season avg', 'Matchup'].every(h => ex.heads.includes(h)), ex.heads.join('|'));
+check('explorer: HIT % / GRADE / MATCHUP seg, HIT % on by default', ex.seg.join(',') === 'Hit %*,Grade,Matchup', ex.seg.join(','));
 const colVals = async label => page.evaluate(l => { const i = [...document.querySelectorAll('.ins-root .ui-table th')].findIndex(t => t.textContent.replace(/[↓↑]/g, '').trim() === l); return [...document.querySelectorAll('.ins-root .ui-table tbody tr')].map(tr => tr.children[i].textContent); }, label);
-const hitCol = (await colVals('Hit L5 · L10')).map(s => { const m = /· (\d+)\/(\d+)/.exec(s); return m ? +m[1] / +m[2] : -1; });
+const hitCol = (await colVals('Hit L5 · L10 · L20')).map(s => { const m = /^\d+\/\d+ · (\d+)\/(\d+)/.exec(s); return m ? +m[1] / +m[2] : -1; });
 check('explorer: ranked by hit rate (last 10) by default', nonInc(hitCol), hitCol.slice(0, 6).map(x => x.toFixed(2)).join(','));
 // a 2-of-2 must not outrank 9 of 10: filter to the team of a small-sample prop and check the tiers in the ranking
 const smallIt = await page.evaluate(() => { const it = __insights.board().items.find(x => x.n10 > 0 && x.n10 < 5); return it ? { team: it.team, name: it.name, h: it.h10, n: it.n10 } : null; });

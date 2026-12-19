@@ -35,16 +35,16 @@
   // Free (owner, 2026-11-25): odds only (Games, the sport tabs, game pages, Odds tools), the parlay builder without
   // Generate, and yesterday's settled slips (Past Slips). No generated parlays, picks or leans: `picks` is that pseudo-screen.
   const NEED = { slate: 0, soccer: 0, nba: 0, nfl: 0, nhl: 0, ncaaf: 0, odds: 0, builder: 0, pastslips: 0, plans: 0, trending: 2, picks: 2, 'ff-startsit': 1, 'ff-trade': 1, 'ff-rate': 1, 'ff-rank': 1, fantasy: 1, players: 1, mine: 1,
-    slipcheck: 3, sim: 3, pattern: 3, trends: 3, upsets: 3, statx: 3, bodyclock: 3 };
+    slipcheck: 3, sim: 3, pattern: 3, trends: 3, upsets: 3, statx: 3, bodyclock: 3, fantasy2: 2, checker: 2 };
   const needOf = k => (k in NEED ? NEED[k] : 2);
   const FREE_LINE = "Free: odds (Games, the sport tabs, game pages), the parlay builder and yesterday's settled slips.";
   // buttons that run the simulations: 500,000 runs and Watch live on every card, the soccer tab's simulate button
-  const SIM_SEL = '[data-sim5],[data-simp],[data-sp-sim],[data-pl-sim],[data-pl-week]';
+  const SIM_SEL = '[data-sim5],[data-simp],[data-sp-sim],[data-pl-sim],[data-pl-week],[data-f2-sim]';
   // generated parlays and picks outside the locked screens: the builder's Generate
   // (plus backstops for the model's same-game pairs and the slip's recommended swaps, which free screens leave out)
   const GEN_SEL = '[data-ui-seg="bld-mode|gen"],[data-bld-build],[data-pair],[data-sub^="slip|"]';
   // saving a parlay (cards, the slip sheet, the builder): My Parlays starts at Fantasy
-  const SAVE_SEL = '[data-savep],#saveP,[data-bld-save]';
+  const SAVE_SEL = '[data-savep],#saveP,[data-bld-save],[data-f2-save]';
   const isLocal = () => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 
   let CFG = null, CFGST = 'loading', ST = { tier: 'free', exp: 0, id: null, why: '', checked: false }, OWNER = false, KEY = null, KEYJ = '';
@@ -54,7 +54,9 @@
   // plans are on when plans.json has a key; while it loads (or if it fails) a key seen here before keeps them on
   const PK0 = (() => { const k = LS.get('pk', null); return pubOk(k) ? k : null; })();
   const keyNow = () => (CFGST === 'ok' ? (pubOk(CFG.publicKey) ? CFG.publicKey : null) : PK0);
-  const enforced = () => !!keyNow() && !(isLocal() && !(CFG && CFG.enforceLocal));
+  // webOnly (owner, 2026-12-19): codes are asked for only on the web version; on claude.ai the beta login guards the app instead
+  const onClaude = () => !!(window.claude && typeof window.claude.use === 'function');
+  const enforced = () => !!keyNow() && !(isLocal() && !(CFG && CFG.enforceLocal)) && !(CFG && CFG.webOnly && onClaude());
   const pending = () => enforced() && (CFGST === 'loading' || !ST.checked);
   // expiry against the newer of this device's clock and the feed's server time (setting a phone back doesn't extend a code)
   const nowMs = () => Math.max(Date.now(), Date.parse(((SB.DATA || {}).updated) || '') || 0);
@@ -64,6 +66,10 @@
   const money = x => '$' + Number(x).toFixed(2);
 
   // ---------- codes ----------
+  // each code is bound to one email (owner, 2026-12-19: "one code and one email"): the code carries a hash of it, never the address
+  const normEm = e => String(e || '').trim().toLowerCase();
+  const emHash = async e => { const h = new Uint8Array(await subtle().digest('SHA-256', new TextEncoder().encode('sb-email-v1:' + normEm(e)))); return [...h.slice(0, 8)].map(x => x.toString(16).padStart(2, '0')).join(''); };
+  const okEm = e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(normEm(e));
   const b64e = u8 => { let s = ''; for (const c of u8) s += String.fromCharCode(c); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
   const b64d = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
   const subtle = () => (window.crypto && crypto.subtle) || null;
@@ -72,7 +78,7 @@
     KEY = await subtle().importKey('jwk', { kty: 'EC', crv: 'P-256', x: j.x, y: j.y, ext: true }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']); KEYJ = k; return KEY;
   }
   // -> {ok, tier, exp, id, why}
-  async function checkCode(code) {
+  async function checkCode(code, email) {
     const m = /^SB1-([A-Za-z0-9_-]{8,400})\.([A-Za-z0-9_-]{40,120})$/.exec(String(code || '').replace(/\s+/g, ''));
     if (!m) return { ok: false, why: "That doesn't look like a Safe Bets unlock code (they start with SB1-)." };
     if (!subtle()) return { ok: false, why: "This browser can't check codes (no Web Crypto). Try a current Chrome, Safari or Firefox." };
@@ -83,7 +89,10 @@
     if (!p || p.v !== 1 || !RANK[p.t] || typeof p.i !== 'string') return { ok: false, why: 'This code is from a newer version of the app. Reload the page.' };
     if (((CFG && CFG.revoked) || []).includes(p.i)) return { ok: false, tier: p.t, id: p.i, why: 'This code has been cancelled. Ask the app owner for a new one.' };
     if (p.e && p.e * 1000 < nowMs()) return { ok: false, tier: p.t, id: p.i, exp: p.e, why: `This code expired on ${new Date(p.e * 1000).toLocaleDateString()}. Renew your plan for a new code.` };
-    return { ok: true, tier: p.t, exp: p.e || 0, id: p.i };
+    if (p.m) { const em = email != null ? email : LS.get('email', '');
+      if (!okEm(em)) return { ok: false, needEmail: true, tier: p.t, id: p.i, why: 'This code works with one email. Enter the email address it was sent to.' };
+      if (await emHash(em) !== p.m) return { ok: false, needEmail: true, tier: p.t, id: p.i, why: "That email doesn't match this code. Use the email address the code was sent to." }; }
+    return { ok: true, tier: p.t, exp: p.e || 0, id: p.i, email: !!p.m };
   }
   async function refreshState() {
     ST = { tier: 'free', exp: 0, id: null, why: '', checked: false }; OWNER = false;
@@ -103,13 +112,25 @@
       return await subtle().verify({ name: 'ECDSA', hash: 'SHA-256' }, await verifyKey(), sig, msg);
     } catch (e) { return false; }
   }
-  async function issue(privJwk, tier, days) {
+  async function issue(privJwk, tier, days, email) {
     const k = await subtle().importKey('jwk', privJwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
     const id = b64e(crypto.getRandomValues(new Uint8Array(6)));
     const e = days > 0 ? Math.floor(Date.now() / 1000 + days * 86400) : 0;
-    const pay = b64e(new TextEncoder().encode(JSON.stringify({ v: 1, t: tier, e, i: id })));
+    const P = { v: 1, t: tier, e, i: id }; if (email) P.m = await emHash(email);
+    const pay = b64e(new TextEncoder().encode(JSON.stringify(P)));
     const sig = new Uint8Array(await subtle().sign({ name: 'ECDSA', hash: 'SHA-256' }, k, new TextEncoder().encode(pay)));
-    return { code: `SB1-${pay}.${b64e(sig)}`, id, t: tier, e };
+    return { code: `SB1-${pay}.${b64e(sig)}`, id, t: tier, e, email: email ? normEm(email) : '' };
+  }
+
+  // one tap hands the code to the owner's own Messages / Mail app (no server, no accounts): they press Send there
+  const WEB_URL = 'https://rxfxa.github.io/SAFE-BETS-APP/';
+  function sendCode(how) {
+    const to = (($('pwTo') || {}).value || '').trim(), msg = (($('pwOutMsg') || {}).value || '');
+    const digits = to.replace(/[^\d+]/g, ''), isMail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to);
+    let url;
+    if (how === 'mail') { if (to && !isMail) { UI.own.msg = 'That email address looks wrong.'; return rerender(); } url = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent('Your Safe Bets access code')}&body=${encodeURIComponent(msg)}`; }
+    else { if (to && digits.replace(/\D/g, '').length < 10) { UI.own.msg = 'Enter their full mobile number.'; return rerender(); } url = `sms:${digits}${/iPhone|iPad|Mac/.test(navigator.userAgent) ? '&' : '?'}body=${encodeURIComponent(msg)}`; }
+    const a = document.createElement('a'); a.href = url; a.target = '_top'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
   }
 
   // ---------- config ----------
@@ -286,7 +307,7 @@ textarea.pw-in{min-height:96px;padding:10px 14px;resize:vertical;font-size:12.5p
       <div class="pw-plans">${cards}</div>
       <p class="ui-note">${esc(after)}${contact ? ' Questions: ' + esc(contact) + '.' : ''} Payments are handled by Stripe; this page never sees your card.</p>
       <div class="ui-card" id="pwCodeBox"><div class="ui-lbl">Have an unlock code?</div>
-        <div class="ui-row" style="margin-top:8px;flex-wrap:nowrap"><input class="pw-in" id="pwCode" placeholder="SB1-…" autocomplete="off" spellcheck="false" aria-label="Unlock code"><button type="button" class="ui-cta sm" data-pw-unlock>Unlock</button></div>
+        <div class="ui-row" style="margin-top:8px;flex-wrap:nowrap"><input class="pw-in" id="pwEm" type="email" placeholder="Your email" autocomplete="email" aria-label="Your email" style="max-width:220px"><input class="pw-in" id="pwCode" placeholder="SB1-…" autocomplete="off" spellcheck="false" aria-label="Unlock code"><button type="button" class="ui-cta sm" data-pw-unlock>Unlock</button></div>
         <p class="pw-msg ${UI.msgOk ? 'good' : 'bad'}" id="pwMsg" role="status" aria-live="polite" tabindex="-1">${esc(UI.msg)}</p></div>
       <h2>What each plan opens</h2><div class="pw-tbl">${tbl}</div>
       <p class="ui-note">A code opens its plan on the browser you enter it in; renewals come with a new code. This app runs in your browser, so the lock keeps out casual visitors rather than determined ones. Bets are placed at your own sportsbook; 21+.</p>
@@ -313,9 +334,13 @@ textarea.pw-in{min-height:96px;padding:10px 14px;resize:vertical;font-size:12.5p
         <div class="pw-grid2">${U.select({ label: 'Plan', value: UI.own.t || 'mid', options: [['low', 'Fantasy (Low)'], ['mid', 'Betting + Fantasy (Mid)'], ['high', 'Everything (High)']], name: 'pwt' })}
           ${U.select({ label: 'Lasts', value: String(UI.own.d || 34), options: [['34', '1 month (+3 days grace)'], ['369', '1 year (+3 days grace)'], ['7', '7-day trial'], ['0', 'Never expires']], name: 'pwd' })}</div>
         <input class="pw-in" id="pwLabel" placeholder="Who it's for (kept on this browser only)" autocomplete="off">
+        <label class="ui-lbl">Their email (the code works only with it)<input class="pw-in" id="pwEmail" type="email" placeholder="name@example.com" autocomplete="off" inputmode="email"></label>
         <div><button type="button" class="ui-cta sm" data-pw-own="issue">Make code</button></div>
         ${out ? `<label class="ui-lbl">Code<textarea class="pw-in" readonly id="pwOut">${esc(out.code)}</textarea></label>
-          <label class="ui-lbl">Message to send<textarea class="pw-in" readonly id="pwOutMsg">${esc(`Your Safe Bets ${planOf(RANK[out.t]).name} unlock code:\n${out.code}\n\nOpen the app, go to Plans, paste it under "Have an unlock code?" and press Unlock. ${out.e ? 'Good until ' + new Date(out.e * 1000).toLocaleDateString() + '.' : 'It does not expire.'}`)}</textarea></label>
+          <label class="ui-lbl">Message to send<textarea class="pw-in" readonly id="pwOutMsg">${esc(`Your Safe Bets ${planOf(RANK[out.t]).name} unlock code:\n${out.code}\n\nOpen ${WEB_URL} , enter your email${out.email ? ' (' + out.email + ')' : ''} and this code, then press Unlock. It works in one browser. ${out.e ? 'Good until ' + new Date(out.e * 1000).toLocaleDateString() + '.' : 'It does not expire.'} 21+ only.`)}</textarea></label>
+          <label class="ui-lbl">Their mobile number or email<input class="pw-in" id="pwTo" placeholder="(555) 555-0134 or name@example.com" autocomplete="off" inputmode="email" value="${esc(out.email || '')}"></label>
+          <div class="ui-row"><button type="button" class="ui-cta sm" data-pw-send="sms">Text it</button><button type="button" class="ui-cta sm" data-pw-send="mail">Email it</button></div>
+          <p class="ui-muted">Opens your own Messages or Mail with everything filled in: press Send there. If nothing opens, use Copy message.</p>
           <div class="ui-row"><button type="button" class="ui-ghost sm" data-pw-copy="pwOut">Copy code</button><button type="button" class="ui-ghost sm" data-pw-copy="pwOutMsg">Copy message</button></div>` : ''}
         <p class="pw-msg" role="status">${esc(UI.own.msg || '')}</p></div>
       <div class="blk"><div class="ui-lbl">Codes made on this browser (${issued.length})</div>
@@ -352,13 +377,14 @@ textarea.pw-in{min-height:96px;padding:10px 14px;resize:vertical;font-size:12.5p
     const t = e.target;
     const seg = t.closest('[data-ui-seg^="pwper|"]'); if (seg) { UI.period = seg.dataset.uiSeg.split('|')[1]; LS.set('period', UI.period); rerender(`[data-ui-seg="${seg.dataset.uiSeg}"]`); return; }
     if (t.closest('[data-pw-unlock]')) {
-      const code = ($('pwCode') || {}).value || ''; const r = await checkCode(code);
+      const code = ($('pwCode') || {}).value || '', em = ($('pwEm') || {}).value || ''; const r = await checkCode(code, em);
       if (!r.ok) { UI.msg = r.why; UI.msgOk = false; const m = $('pwMsg'); if (m) { m.textContent = r.why; m.className = 'pw-msg bad'; } const i = $('pwCode'); if (i) i.focus(); return; }
-      LS.set('code', code.replace(/\s+/g, '')); await refreshState(); UI.msg = `Unlocked: ${planOf(RANK[r.tier]).name}${r.exp ? ' until ' + new Date(r.exp * 1000).toLocaleDateString() : ''}.`; UI.msgOk = true;
+      LS.set('code', code.replace(/\s+/g, '')); if (r.email) LS.set('email', normEm(em)); await refreshState(); UI.msg = `Unlocked: ${planOf(RANK[r.tier]).name}${r.exp ? ' until ' + new Date(r.exp * 1000).toLocaleDateString() : ''}.`; UI.msgOk = true;
       SB.render(); paintChrome(); announce(); return;
     }
-    if (t.closest('[data-pw-forget]')) { LS.del('code'); await refreshState(); UI.msg = 'Your code was removed from this browser.'; UI.msgOk = true; SB.render(); paintChrome(); announce(); return; }
+    if (t.closest('[data-pw-forget]')) { LS.del('code'); LS.del('email'); await refreshState(); UI.msg = 'Your code was removed from this browser.'; UI.msgOk = true; SB.render(); paintChrome(); announce(); return; }
     const cp = t.closest('[data-pw-copy]'); if (cp) { copyEl(cp.dataset.pwCopy); return; }
+    const snd = t.closest('[data-pw-send]'); if (snd) { sendCode(snd.dataset.pwSend); return; }
     const own = t.closest('[data-pw-own]'); if (!own) return; const act = own.dataset.pwOwn; UI.own.open = true;
     try {
       if (act === 'gen') {
@@ -375,8 +401,9 @@ textarea.pw-in{min-height:96px;padding:10px 14px;resize:vertical;font-size:12.5p
       else if (act === 'issue') {
         const j = LS.get('owner', null); if (!j) return;
         const tier = ['low', 'mid', 'high'].includes(UI.own.t) ? UI.own.t : 'mid', days = Number.isFinite(+UI.own.d) ? +UI.own.d : 34;
-        const out = await issue(j, tier, days), label = (($('pwLabel') || {}).value || '').trim().slice(0, 80);
-        const L = LS.get('issued', []); L.push({ i: out.id, t: out.t, e: out.e, label, at: Date.now() }); LS.set('issued', L.slice(-500));
+        const em = (($('pwEmail') || {}).value || '').trim(); if (!okEm(em)) { UI.own.msg = "Enter the tester's email: each code works only with that email."; return rerender('#pwEmail'); }
+        const out = await issue(j, tier, days, em), label = (($('pwLabel') || {}).value || '').trim().slice(0, 80);
+        const L = LS.get('issued', []); L.push({ i: out.id, t: out.t, e: out.e, label, em: out.email, at: Date.now() }); LS.set('issued', L.slice(-500));
         UI.own.out = out; UI.own.msg = (CFG && pubOk(CFG.publicKey) && CFG.publicKey.x === j.x) ? 'Code made.' : 'Code made, but it only works once this key is in the app (step 2).';
       } else if (act === 'cfg') {
         const links = {}; for (const inp of document.querySelectorAll('[data-pw-link]')) { const [id, per] = inp.dataset.pwLink.split('|'); const v = inp.value.trim(); (links[id] = links[id] || {})[per] = /^https:\/\/\S+$/.test(v) ? v : ''; }
@@ -395,7 +422,7 @@ textarea.pw-in{min-height:96px;padding:10px 14px;resize:vertical;font-size:12.5p
   });
   document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('[data-pw-own]')) UI.own.open = e.target.open; }, true);
 
-  window.__tiers = { NEED, needOf, can, rank, enforced, pending, checkCode, refreshState, issue, get state() { return { ...ST, owner: OWNER, cfg: CFGST }; }, get CFG() { return CFG; } };
+  window.__tiers = { NEED, needOf, can, rank, enforced, pending, onClaude, saveCode: (c, em) => { LS.set('code', String(c).replace(/\s+/g, '')); if (em) LS.set('email', normEm(em)); }, checkCode, refreshState, issue, get state() { return { ...ST, owner: OWNER, cfg: CFGST }; }, get CFG() { return CFG; } };
   SB.paywall = { can, rank, needOf, get tier() { return OWNER ? 'high' : enforced() ? ST.tier : 'all'; } };
   loadCfg();
 })();

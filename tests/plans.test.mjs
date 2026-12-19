@@ -218,9 +218,9 @@ for (const [name, c, re] of [['expired', code('high', -2), /expired/], ['revoked
   const k = await page.evaluate(() => ({ pub: JSON.parse(document.getElementById('pwPub').value), bk: !!document.getElementById('pwBk'), stored: JSON.parse(localStorage.getItem('fm2.pw.owner')) }));
   check('owner: a signing key is made in the browser; the public half is shown, the backup is offered', k.pub.kty === 'EC' && k.pub.x === k.stored.x && !!k.stored.d && !('d' in k.pub) && k.bk);
   await page.selectOption('[data-ui-select="pwt"]', 'high'); await page.waitForTimeout(100);
-  await page.fill('#pwLabel', 'Test customer'); await page.click('[data-pw-own="issue"]'); await page.waitForTimeout(300);
+  await page.fill('#pwLabel', 'Test customer'); await page.fill('#pwEmail', 'customer@example.com'); await page.click('[data-pw-own="issue"]'); await page.waitForTimeout(300);
   const made = await page.evaluate(() => ({ code: document.getElementById('pwOut').value, msg: document.getElementById('pwOutMsg').value, list: JSON.parse(localStorage.getItem('fm2.pw.issued')) }));
-  check('owner: a code is made, with a message to send, and kept in the local list', /^SB1-/.test(made.code) && /Plans/.test(made.msg) && made.list.length === 1 && made.list[0].label === 'Test customer' && made.list[0].t === 'high');
+  check('owner: a code is made, with a message to send, and kept in the local list', /^SB1-/.test(made.code) && /Unlock/.test(made.msg) && /customer@example\.com/.test(made.msg) && made.list.length === 1 && made.list[0].label === 'Test customer' && made.list[0].t === 'high');
   await page.click('[data-pw-own="cfg"]'); await page.waitForTimeout(150);
   const cf = await page.evaluate(() => JSON.parse(document.getElementById('pwCfg').value));
   check('owner: "Make plans.json settings" gives the public key (never the private part)', cf.publicKey && cf.publicKey.x === k.pub.x && !('d' in cf.publicKey) && !/"d"/.test(JSON.stringify(cf)));
@@ -228,7 +228,7 @@ for (const [name, c, re] of [['expired', code('high', -2), /expired/], ['revoked
   await browser.close();
   // the app with that public key: the browser-made code works in another browser; the owner's browser has full access
   const pubBody = JSON.stringify({ ...base, publicKey: cf.publicKey, enforceLocal: true });
-  const c2 = await open({ width: 390, tab: 'statx', init: { 'fm2.pw.code': made.code }, before: withPlans(pubBody) });
+  const c2 = await open({ width: 390, tab: 'statx', init: { 'fm2.pw.code': made.code, 'fm2.pw.email': 'customer@example.com' }, before: withPlans(pubBody) });
   await ready(c2.page);
   check('a code made in the owner\'s browser unlocks Everything in another browser', await c2.page.evaluate(() => __tiers.state.tier === 'high' && !document.getElementById('main').classList.contains('pw-lock')));
   await c2.browser.close();

@@ -207,10 +207,12 @@
   // season: season averages come from tot / gp, splits and game logs from the logged games (the answer says when that is fewer).
   // Box-score and result dates are each game's UTC start date (a US evening game is logged the next day).
   const SF = { min: 'minutes', pts: 'points', reb: 'rebounds', ast: 'assists', pa: 'pass attempts', pyd: 'passing yards', ptd: 'passing TDs', ra: 'carries', ryd: 'rushing yards', rtd: 'rushing TDs',
-    tgt: 'targets', rec: 'receptions', recyd: 'receiving yards', ctd: 'receiving TDs', td: 'touchdowns', g: 'goals', a: 'assists', hpts: 'points', sog: 'shots on goal', sot: 'shots on target', sh: 'shots' };
+    tgt: 'targets', rec: 'receptions', recyd: 'receiving yards', ctd: 'receiving TDs', td: 'touchdowns', g: 'goals', a: 'assists', hpts: 'points', sog: 'shots on goal', sot: 'shots on target', sh: 'shots',
+    pra: 'points + rebounds + assists', pr: 'points + rebounds' };
   const SF1 = { min: 'minute', pts: 'point', reb: 'rebound', ast: 'assist', pa: 'pass attempt', pyd: 'passing yard', ptd: 'passing TD', ra: 'carry', ryd: 'rushing yard', rtd: 'rushing TD',
-    tgt: 'target', rec: 'reception', recyd: 'receiving yard', ctd: 'receiving TD', td: 'touchdown', g: 'goal', a: 'assist', hpts: 'point', sog: 'shot on goal', sot: 'shot on target', sh: 'shot' };
-  const SFS = { min: 'MIN', pts: 'PTS', reb: 'REB', ast: 'AST', pa: 'ATT', pyd: 'PASS YDS', ptd: 'PASS TD', ra: 'CAR', ryd: 'RUSH YDS', rtd: 'RUSH TD', tgt: 'TGT', rec: 'REC', recyd: 'REC YDS', ctd: 'REC TD', td: 'TD', g: 'G', a: 'A', hpts: 'PTS', sog: 'SOG', sot: 'SOT', sh: 'SH' };
+    tgt: 'target', rec: 'reception', recyd: 'receiving yard', ctd: 'receiving TD', td: 'touchdown', g: 'goal', a: 'assist', hpts: 'point', sog: 'shot on goal', sot: 'shot on target', sh: 'shot',
+    pra: 'point, rebound or assist', pr: 'point or rebound' };
+  const SFS = { min: 'MIN', pts: 'PTS', reb: 'REB', ast: 'AST', pa: 'ATT', pyd: 'PASS YDS', ptd: 'PASS TD', ra: 'CAR', ryd: 'RUSH YDS', rtd: 'RUSH TD', tgt: 'TGT', rec: 'REC', recyd: 'REC YDS', ctd: 'REC TD', td: 'TD', g: 'G', a: 'A', hpts: 'PTS', sog: 'SOG', sot: 'SOT', sh: 'SH', pra: 'PRA', pr: 'P+R' };
   const unitOf = (f, n) => (Math.abs(n) === 1 ? SF1[f] : SF[f]) || f;
   const todayU = () => new Date(Date.now()).toISOString().slice(0, 10);
   const dAdd = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
@@ -232,9 +234,11 @@
   const freqW = q => (!num(q) ? '' : q <= .005 ? 'almost never' : q >= .995 ? 'almost every time' : q < .15 ? `about 1 time in ${Math.round(1 / q)}` : `about ${Math.round(q * 10)} times in 10`);
 
   const xOf = sp => { const X = sIndex(); return X && X[sp] ? X[sp] : null; };
-  function hasF(sp, f) { const X = xOf(sp); if (!X) return false; const F = X.fields; return f === 'td' ? F.includes('rtd') && F.includes('ctd') : f === 'hpts' ? sp === 'nhl' && F.includes('g') : F.includes(f); }
-  function rv(sp, r, f) { const X = xOf(sp); if (!X) return 0; if (f === 'td') return (val(X, r, 'rtd') || 0) + (val(X, r, 'ctd') || 0); if (f === 'hpts') return (val(X, r, 'g') || 0) + (val(X, r, 'a') || 0); return val(X, r, f) || 0; }
-  function tv(sp, tot, f) { const X = xOf(sp); if (!X) return 0; const g = k => { const i = X.fields.indexOf(k); return i < 0 ? 0 : +((tot || [])[i]) || 0; }; return f === 'td' ? g('rtd') + g('ctd') : f === 'hpts' ? g('g') + g('a') : g(f); }
+  // NBA sums (Fantasy 2.0's legs, tools/nba_grade.mjs): pra = points + rebounds + assists, pr = points + rebounds
+  const SUMF = { pra: ['pts', 'reb', 'ast'], pr: ['pts', 'reb'] };
+  function hasF(sp, f) { const X = xOf(sp); if (!X) return false; const F = X.fields; return f === 'td' ? F.includes('rtd') && F.includes('ctd') : f === 'hpts' ? sp === 'nhl' && F.includes('g') : SUMF[f] ? sp === 'nba' && SUMF[f].every(k => F.includes(k)) : F.includes(f); }
+  function rv(sp, r, f) { const X = xOf(sp); if (!X) return 0; if (f === 'td') return (val(X, r, 'rtd') || 0) + (val(X, r, 'ctd') || 0); if (f === 'hpts') return (val(X, r, 'g') || 0) + (val(X, r, 'a') || 0); if (SUMF[f]) return SUMF[f].reduce((a, k) => a + (val(X, r, k) || 0), 0); return val(X, r, f) || 0; }
+  function tv(sp, tot, f) { const X = xOf(sp); if (!X) return 0; const g = k => { const i = X.fields.indexOf(k); return i < 0 ? 0 : +((tot || [])[i]) || 0; }; return f === 'td' ? g('rtd') + g('ctd') : f === 'hpts' ? g('g') + g('a') : SUMF[f] ? SUMF[f].reduce((a, k) => a + g(k), 0) : g(f); }
   function showF(sp, pos) {
     if (sp === 'nba') return ['pts', 'reb', 'ast', 'min'];
     if (sp === 'nhl') return ['g', 'a', 'hpts', 'sog'];
@@ -555,10 +559,13 @@
   const recsD = () => { const R = SB.DATA && SB.DATA.recs; return R && Array.isArray(R.days) ? R : null; };
   // the same groups as the app's "How our parlays did" (index.html REC_TYPE), so the numbers match that page
   const REC_TYPE = id => (/^mp-exact/.test(id) ? 'Exact score' : /^mp-sgp|^sgp/.test(id) ? 'Same game' : /^mp-mixed/.test(id) ? '10-leg mix' : /^mp-nba/.test(id) ? 'NBA props (picks)' : /^mp-dog|^up/.test(id) ? 'Underdogs / upsets'
-    : /^stk/.test(id) ? 'Duo / trio stacks' : /^mega/.test(id) ? '20-leg combo' : /^pt-/.test(id) ? 'Weekend patterns' : /^fantasy$/.test(id) ? 'Fantasy' : /^hy/.test(id) ? 'High yield' : /^p[sh]\d|^fs/.test(id) ? 'NBA props tickets' : 'Other');
+    : /^stk/.test(id) ? 'Duo / trio stacks' : /^mega/.test(id) ? '20-leg combo' : /^pt-/.test(id) ? 'Weekend patterns' : /^fantasy$/.test(id) ? 'Fantasy' : /^hy/.test(id) ? 'High yield' : /^p[sh]\d|^fs/.test(id) ? 'NBA props tickets' : /^f2-/.test(id) ? 'Fantasy 2.0' : /^nd-/.test(id) ? 'Next day parlays' : 'Other');
   const REC_NAME = [[/^fsday/, 'Safest games combined'], [/^fs\d/, 'Highest-floor legs (one game)'], [/^ps\d/, 'Safer prop ticket'], [/^ph\d/, 'High-yield prop ticket'], [/^hy\d/, 'High-yield fantasy ticket'], [/^mega/, '20-leg safest combo'],
     [/^stk/, 'Duo / trio stack'], [/^rec4/, '4-leg reception parlay'], [/^sgp$/, 'Fantasy same game parlay'], [/^fantasy$/, 'Fantasy ticket'], [/^pairs/, 'Paired parlay (legs that help each other)'], [/^trend/, 'Team trends parlay'],
     [/^pt-crazy3/, 'Weekend patterns: 3-upset lotto'], [/^pt-crazy5/, 'Weekend patterns: full chaos 5'], [/^pt-runs/, 'Weekend patterns: unbeaten runs end'], [/^pt-steady/, 'Weekend patterns: the steady weekend']];
+  // the Parlay Checker's next-day parlays (tab 'nextday', ids 'nd-*') reuse My Parlay Picks' titles and are saved under the same
+  // day, the day before: a review or a record by title means My Parlay Picks' own parlay unless the words say "next day"
+  const isND = P => !!P && (P.tab === 'nextday' || /^nd-/.test(String(P.id || '')));
   function recTitle(P) {
     const id = String(P.id || ''), t = String(P.title || '');
     if (t && t !== id) return t.slice(0, 80);
@@ -568,7 +575,9 @@
   function recLegsFor(name, d) {
     const R = recsD(); if (!R || !d) return [];
     const k = E.nameKey(name), out = [], seen = new Set();
-    for (const day of R.days) for (const P of Array.isArray(day.parlays) ? day.parlays : []) for (const L of Array.isArray(P.legs) ? P.legs : []) {
+    // the day's own parlays first: a next-day copy of the same leg (made the day before, on older prices) only when no other has it
+    const ordered = ps => (Array.isArray(ps) ? ps : []).filter(Boolean).slice().sort((a, b) => isND(a) - isND(b));
+    for (const day of R.days) for (const P of ordered(day.parlays)) for (const L of Array.isArray(P.legs) ? P.legs : []) {
       if (!L || !L.player || typeof L.player.name !== 'string' || E.nameKey(L.player.name) !== k || legDate(L) !== d || seen.has(L.key)) continue;
       seen.add(L.key); out.push({ L, P, day: day.day });
     }
@@ -1297,7 +1306,8 @@
       if (!R) return rec ? fromRec(base) : { ...base, status: 'unknown', detail: `${info.name} isn't in this season's box scores.` };
       const P = seasonPlayer(R.sp, R.p); Object.assign(base, { name: P.name, team: P.team, pos: P.pos, P });
       const i = d ? P.rows.findIndex(r => r.d === d) : -1;
-      if (i < 0 || !hasF(P.sp, info.f)) {
+      if (i >= 0 && !hasF(P.sp, info.f)) return rec ? fromRec(base) : { ...base, status: 'unknown', detail: `he played on ${fmtD(d)}, but the app can't grade ${SF[info.f] || 'this stat'} from its box scores yet` };
+      if (i < 0) {
         if (rec) return fromRec(base);
         const st = Date.parse(L.start || '');
         if ((isFinite(st) && st > Date.now()) || (d && d > todayU())) return { ...base, status: 'pending', detail: 'not played yet' };
@@ -1428,7 +1438,9 @@
     let D = null;
     if (want) { D = days.find(d => d.day === want); if (!D) return { error: `The app has no saved picks for ${fmtD(want)}. Days kept: ${days.slice(-10).map(d => fmtD(d.day)).join(', ')}.` }; }
     else D = [...days].reverse().find(d => d.parlays.some(P => P && (P.result === 'won' || P.result === 'lost'))) || days[days.length - 1];
-    const pool = D.parlays.filter(P => P && Array.isArray(P.legs) && P.legs.length);
+    // My Parlay Picks' own parlay wins a tie with its next-day copy (the same title, made the day before), unless "next day" is asked
+    const ndWant = /\bnext[ -]?day\b/i.test(String(titleArg || ''));
+    const pool = D.parlays.filter(P => P && Array.isArray(P.legs) && P.legs.length).sort((a, b) => (ndWant ? isND(b) - isND(a) : isND(a) - isND(b)));
     let P = null;
     const tw = nmOf(String(titleArg || '').replace(/\bsgp\b/gi, 'same game').replace(/\bprops?\b/gi, 'props')).split(' ').filter(w => w.length >= 2 && !/^(the|a|my|your|parlay|parlays|pick|picks|legs?|leg|of|and|app|yesterday|today|s)$/.test(w));
     if (tw.length) { let best = 0; for (const x of pool) { const hay = ' ' + nmOf(`${recTitle(x)} ${REC_TYPE(String(x.id))} ${x.id}`) + ' '; const s = tw.filter(w => hay.includes(' ' + w)).length; if (s > best) { best = s; P = x; } } }
@@ -1496,7 +1508,9 @@
   function trackOf(nDays, kind) {
     const R = recsD(); if (!R) return null;
     const days = R.days.filter(d => d && Array.isArray(d.parlays) && d.parlays.some(P => P && (P.result === 'won' || P.result === 'lost'))).slice(-clamp(Math.round(+nDays || 7), 1, 30));
-    const kw = kind ? nmOf(String(kind)) : '', keep = P => !kw || (' ' + nmOf(`${REC_TYPE(String(P.id))} ${recTitle(P)} ${P.tab || ''}`) + ' ').includes(' ' + kw);
+    // a next-day parlay matches a kind only as a next-day parlay (its title repeats My Parlay Picks', so "exact score" would count
+    // the same legs twice)
+    const kw = kind ? nmOf(String(kind)) : '', keep = P => !kw || (' ' + nmOf(isND(P) ? `${REC_TYPE(String(P.id))} ${P.tab || ''}` : `${REC_TYPE(String(P.id))} ${recTitle(P)} ${P.tab || ''}`) + ' ').includes(' ' + kw);
     const tally = new Map(), brk = new Map(); let w = 0, n = 0, exp = 0, legsN = 0, legsW = 0;
     for (const d of days) for (const P of d.parlays) {
       if (!P || (P.result !== 'won' && P.result !== 'lost') || !keep(P)) continue;
@@ -2073,6 +2087,10 @@
     tools_unavailable: 'This view can\'t run the app\'s tools for Claude, so this is the app\'s own read. Ask again for a Claude answer built on these numbers.',
     bug: 'Claude couldn\'t take this question, so this is the app\'s own read of the numbers.',
     engine: 'Built by the app\'s own engine (no AI needed). Ask about any leg for a breakdown.',
+    usage_limit: 'Your Claude usage limit is reached for now, so this is the app\'s own read of the numbers. Plain questions keep working.',
+    busy: 'Claude is busy right now, so this is the app\'s own read of the numbers. Ask again in a moment for a Claude answer.',
+    expired: 'Your Claude sign-in expired, so this is the app\'s own read. Sign in again for Claude answers.',
+    quick: 'Quick answer from the app\'s own numbers (no AI used). Ask "why" or "break it down" for a Claude answer.',
   };
   async function runLocal(a, q) {
     // season.json (2 MB) only for questions that need box scores: building parlays runs on the feed alone
@@ -2252,7 +2270,7 @@
   }
 
   // ---------------------------------------------------------------- Claude (the `sample` capability)
-  const ST = { msgs: [], busy: false, ctl: null, draft: '', ai: 'checking', toolsOk: true, maxTools: 0, offWhy: '', seq: 0, live: '', gen: 0 };
+  const ST = { quick: true, msgs: [], busy: false, ctl: null, draft: '', ai: 'checking', toolsOk: true, maxTools: 0, offWhy: '', seq: 0, live: '', gen: 0 };
   let sampleFn = null, aiInit = null;
   function initAI() {
     if (aiInit) return aiInit;
@@ -2305,7 +2323,7 @@
       '- Pass a price or line only when the viewer typed it (or a tool returned that line); the app ignores any other and says so in "ignored".',
       '- Call samples under 10 games small.',
       '- Each tool call adds a card under your answer (charts, game logs, legs with ✓ / ✗, buttons). Point to the cards instead of repeating every number.',
-      '- Keep it short, under about 170 words: the answer first, then 2-5 short bullets with the key numbers. Plain text with **bold** and "- " bullets only: no tables, headings or links.',
+      '- Keep it short, under about 120 words, and call as few tools as the question needs (usually one): the answer first, then 2-5 short bullets with the key numbers. Plain text with **bold** and "- " bullets only: no tables, headings or links.',
     ].join('\n');
   }
   const CARD_LBL = { pstat: c => `${c.n} season stats`, prev: c => `review of ${c.n} on ${c.d}${c.line != null ? ` (${SF[c.st] || c.st} vs ${c.line})` : ''}`, prv: c => (c.src === 'picks' ? `parlay review: the app's ${c.id} pick of ${c.day}` : c.src === 'saved' ? 'parlay review: a saved parlay' : `parlay review: ${(c.legs || []).length} typed legs`),
@@ -2314,21 +2332,22 @@
   const cardsLine = m => ((m.cards || []).length ? `\n[Cards shown: ${m.cards.map(c => (c.t === 'prop' ? `${c.name} ${c.mk}` : c.t === 'game' ? `game ${c.label}` : c.t === 'ss' ? `start/sit ${(c.names || []).join(' vs ')}` : CARD_LBL[c.t] ? CARD_LBL[c.t](c) : c.title || c.t)).join('; ')}]` : '');
   function historyTurns(a) {
     const i = ST.msgs.indexOf(a), prev = ST.msgs.slice(0, Math.max(0, i - 1));
-    return prev.filter(m => !m.busy && ((m.text || '').trim() || (m.cards || []).length)).slice(-10)
-      .map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.role === 'assistant' ? String(m.text || '(cards only)').slice(0, 1500) + cardsLine(m).slice(0, 2500) : String(m.text || '').slice(0, 1500) }));
+    return prev.filter(m => !m.busy && ((m.text || '').trim() || (m.cards || []).length)).slice(-6)  // a short history keeps each call small
+      .map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.role === 'assistant' ? String(m.text || '(cards only)').slice(0, 700) + cardsLine(m).slice(0, 2500) : String(m.text || '').slice(0, 600) }));
   }
   // one sample call per answer, with the AbortController made for this answer (answer() creates it); tools mean no cache option
   async function aiAnswer(a, q, ctl) {
     const input = [{ role: 'user', content: rules(ST.toolsOk ? toolNames() : null) }, ...historyTurns(a), { role: 'user', content: q }];
     const onText = ({ text }) => { if (ctl.signal.aborted) return; a.text = text; paintMsg(a); };
     let opts;
-    if (ST.toolsOk) opts = { signal: ctl.signal, tools: toolsFor(a, q, ctl.signal), onText };
+    const LOW = { modelTier: 'default', effort: 'low' };  // short thinking: quicker answers, less usage
+    if (ST.toolsOk) opts = { ...LOW, signal: ctl.signal, tools: toolsFor(a, q, ctl.signal), onText };
     else {  // this view can't run page tools: gather the numbers here and send them with the question
       const loc = await runLocal(a, q);
       if (ctl.signal.aborted) { a.note = 'Stopped.'; return; }
       a.step = 'Writing the answer';
-      input[input.length - 1] = { role: 'user', content: `${q}\n\nThe app's numbers for this question (from its own model; the cards under your answer show them):\n${JSON.stringify(loc.data || { note: loc.text }).slice(0, 6000)}` };
-      opts = { signal: ctl.signal, cache: false, onText };
+      input[input.length - 1] = { role: 'user', content: `${q}\n\nThe app's numbers for this question (from its own model; the cards under your answer show them):\n${JSON.stringify(loc.data || { note: loc.text }).slice(0, 4000)}` };
+      opts = { ...LOW, signal: ctl.signal, cache: false, onText };
     }
     try {
       const r = await sampleFn(input, opts);
@@ -2343,8 +2362,9 @@
       case 'not_granted': case 'sampling_disabled': case 'not_declared': case 'capability_disabled': case 'capability_removed':
         ST.ai = 'off'; ST.offWhy = code; return offlineAnswer(a, q, code === 'not_granted' || code === 'sampling_disabled' ? code : 'off');
       case 'tools_unavailable': ST.toolsOk = false; return offlineAnswer(a, q, 'tools_unavailable');
-      case 'rate_limited': a.text = keep; a.err = e.reason === 'usage_limit' ? 'You\'ve reached your Claude usage limit, so Claude can\'t answer right now. Try again later.' : 'Too many questions at once. Wait a moment, then send again.'; ST.draft = q; return;
-      case 'session_expired': a.text = keep; a.err = 'Your Claude sign-in expired. Sign in again, then send your question again.'; ST.draft = q; return;
+      // never leave the viewer stuck: the app's own answer comes at once, with a quiet note (owner: no interruptions)
+      case 'rate_limited': return offlineAnswer(a, q, e.reason === 'usage_limit' ? 'usage_limit' : 'busy');
+      case 'session_expired': return offlineAnswer(a, q, 'expired');
       case 'refused': a.text = ''; a.err = 'Claude declined this question. Try asking it a different way.'; return;
       case 'empty_completion': a.text = ''; a.err = 'No answer came back. Try a shorter or simpler question.'; return;
       case 'prompt_too_large': a.text = keep; a.err = 'This chat is too long for one answer. Start a new chat and ask again.'; return;
@@ -2382,6 +2402,11 @@
     return [...new Set(String(q).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’`]/g, '').split(/[^a-z0-9]+/).filter(Boolean))]
       .filter(w => !ENGINE_W.has(w) && !READ_X.has(w) && !gw.has(w) && !/^\d+(st|nd|rd|th|legs?|legger)?$/.test(w));
   };
+  // plain lookups (a player's stats, a prop's chance, a game, a team, leaders, top props, the track record, start / sit) are
+  // answered from the app's own numbers with no AI call, to keep usage low (owner, 2026-12-19: about 10 people will use it).
+  // A question asking why / how / should / a breakdown still goes to Claude.
+  const QUICK_K = new Set(['pstats', 'leaders', 'track', 'team', 'prop', 'game', 'top', 'startsit', 'price']);
+  const THINK_RX = /\b(why|how come|explain|should|would you|think|worth|advice|recommend|better|compare|break ?(it )?down|analy[sz]|opinion|what happened|went wrong|go wrong|reason|help me)\b/;
   async function answer(a, q, fresh) {
     const gen = ST.gen, ctl = new AbortController();  // a new controller for every answer: Stop works from the first moment
     if (!SEASON && SEASON_DONE) seasonP = null;  // season.json failed earlier: one new try for this question, shared by its tools
@@ -2390,10 +2415,11 @@
     try {
       // a plain "build me parlays" needs no AI: the app's engine picks and prices the legs, so it answers at once with no AI
       // usage. Anything else about parlays (a named player or game, "my", why / how / which, conditions) still goes to Claude.
-      const I0 = parseIntent(q), engineOnly = I0.kind === 'parlay' && I0.build && !I0.named && !I0.game && !I0.noGame && !I0.price && !(I0.mixed || []).length && engineReads(q);
-      if (ST.ai === 'checking' && !engineOnly) { initAI(); await Promise.race([aiInit, wait(10000), new Promise(r => ctl.signal.addEventListener('abort', r, { once: true }))]); }
+      const I0 = parseIntent(q), quick = ST.quick && QUICK_K.has(I0.kind) && !I0.amb && !THINK_RX.test(String(q).toLowerCase()), engineOnly = I0.kind === 'parlay' && I0.build && !I0.named && !I0.game && !I0.noGame && !I0.price && !(I0.mixed || []).length && engineReads(q);
+      if (ST.ai === 'checking' && !engineOnly && !quick) { initAI(); await Promise.race([aiInit, wait(10000), new Promise(r => ctl.signal.addEventListener('abort', r, { once: true }))]); }
       if (ctl.signal.aborted) a.note = 'Stopped.';
       else if (engineOnly) await offlineAnswer(a, q, 'engine');
+      else if (quick) await offlineAnswer(a, q, 'quick');
       else if (ST.ai === 'ready' && sampleFn) await aiAnswer(a, q, ctl);
       else await offlineAnswer(a, q, ST.ai === 'checking' ? 'checking' : 'off');
     } catch (e) { console.error(e); if (!a.text) a.err = 'Something went wrong building this answer.'; }
@@ -3034,5 +3060,5 @@ body:has(#slipbar.on) .ask-dock{bottom:76px}
 
   restore();
   SB.registerTab({ key: KEY, label: 'Chat', render });
-  window.__ask = { findTeam, parseIntent, analyzeProp, logCut, tools: TOOL_FN, rules, parlayReview, seasonFind, dateIn, mkCtx, historyTurns, newChat, get state() { return ST; } };  // for tests and debugging
+  window.__ask = { findTeam, parseIntent, analyzeProp, logCut, tools: TOOL_FN, rules, parlayReview, seasonFind, dateIn, mkCtx, historyTurns, newChat, pickRecP, trackOf, recLegsFor, get state() { return ST; } };  // for tests and debugging
 })();

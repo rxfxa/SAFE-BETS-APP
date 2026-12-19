@@ -586,6 +586,27 @@
     else why = `Model chance ${pct(A.P)}. Fair odds ${fair}: bet only at ${fair} or better. Type your book's price above for the edge.`;
     return `<div class="pa-verd">${U.verdict({ tone: V.tone, kicker: num(A.dec) ? 'Safe Bets verdict · vs your price' : 'Safe Bets verdict', title: V.title, tag: 'Model estimate' })}<p>${esc(why)}</p></div>`;
   }
+  // the four reads (owner, 2026-12-10, after propseason.com): matchup grade vs this defense, projection, history, the read
+  function fourHTML(A) {
+    const G = SB.grades; if (!G) return '';
+    const p = A.p, gr = G.grade({ sp: p.sp, opp: p.opp, oppName: p.oppName, pos: A.pos, stat: A.stat, under: A.under });
+    const hit = v => (A.td ? v >= 1 : A.under ? v < A.line : v > A.line);
+    const full = A.L.src === 'ESPN box scores' && A.L.P && !(A.L.P.gp > A.L.P.log.length);
+    const H = G.hist(A.L.rows, hit, full);
+    const lineTxt = A.td ? '' : fmtL(A.line);
+    const pr = A.pr, projTxt = !pr ? '—' : A.td ? (Math.round(pr.v * 100) / 100).toFixed(2) : f1(pr.v);
+    const gap = pr && !A.td && num(pr.v) ? pr.v - A.line : null;
+    const projWhy = !pr ? 'No projection for this market.' : A.td ? `Expected touchdowns; ${pct(A.P)} for at least one.` : `${gap >= 0 ? sg(gap) + ' above' : sg(gap) + ' below'} the ${fmtL(A.line)} line · model chance ${pct(A.P)} for the ${A.under ? 'under' : 'over'} (fair ${U.fair(A.P)}).`;
+    const gWhy = gr ? gr.why : G.status() === 'loading' ? 'Loading the season box scores…' : p.sp === 'soccer' ? 'Not graded for soccer: the feed\'s club codes differ from the box scores\'.' : 'Not enough games against this defense for his position in the app\'s box scores.';
+    const txt = G.read({ name: p.name, lineTxt, under: A.under, td: A.td, grade: gr, proj: pr ? pr.v : null, unit: UNIT[A.stat], P: A.P, hist: H });
+    return `<section class="ui-card" data-pa-four aria-label="The four reads"><div class="pa-h3"><span>The four reads</span><b>every prop, same four squares</b></div>
+      <div class="ui-four">
+        <div class="sq" data-pa-grade="${esc(gr ? gr.letter : '')}"><div class="hd"><i>01</i> Matchup grade</div><div class="gr">${U.grade(gr, true)}<p>${esc(gWhy)}</p></div></div>
+        <div class="sq pj"><div class="hd"><i>02</i> Projection</div><b>${esc(projTxt)}<small>${esc(UNIT[A.stat])}</small></b><p>${esc(projWhy)}</p></div>
+        <div class="sq w" data-pa-hist><div class="hd"><i>03</i> History vs ${A.td ? 'a TD' : (A.under ? 'under ' : 'over ') + esc(lineTxt)}</div>${H.n ? U.strip(H.cells) : `<p class="ui-muted" style="margin:0">No recent box scores for ${esc(p.name)} in the app's data.</p>`}</div>
+        <div class="sq w" data-pa-read>${U.read(txt, 'The read · built by fixed rules from the three reads above')}</div>
+      </div></section>`;
+  }
   function logHTML(A) {
     const rows = A.L.rows.slice(-10);
     if (!rows.length) return `<div class="ui-card"><div class="pa-h3">Recent games</div><p class="ui-muted">No recent box scores for ${esc(A.p.name)} in the app's data${SEAS_ST === 'loading' ? ' yet (loading the season box scores…)' : SEAS_ST === 'none' ? ' (the season box scores did not load)' : ''}.</p></div>`;
@@ -662,6 +683,7 @@
   }
   function draw(main, params) {
     css(); needSeason(); needFT(); applyParams(params);
+    if (SB.grades && SB.grades.status() === 'idle') SB.grades.need(() => { if (SB.tab === KEY) SB.render(); });
     const head = U.page({ kicker: 'Prop deep-dive', title: 'Prop', accent: 'Analyzer', sub: 'Pick any player prop on the slate and see the whole picture: recent games against the line, splits, the matchup, the model\'s projection and its chance, and the edge against your own price.' });
     let p = current();
     if (st.pk && !p) { st.miss = st.miss || 'That player\'s game has started or left the feed'; st.pk = null; }
@@ -673,7 +695,7 @@
       if (st.line == null || !num(st.line)) st.line = defaultLine(p, st.stat);
       const A = analyze(p, st.stat, st.line, st.under, st.price);
       LAST = A;
-      body = `<div class="pa-grid"><div class="pa-col">${heroHTML(A)}${verdictHTML(A)}${logHTML(A)}</div>
+      body = `<div class="pa-grid"><div class="pa-col">${heroHTML(A)}${verdictHTML(A)}${fourHTML(A)}${logHTML(A)}</div>
         <div class="pa-col">${splitsHTML(A)}<div><div class="pa-h3" style="margin-bottom:8px"><span>Factors</span><b>tap a tile for the numbers</b></div>${U.factors(factorsOf(p, A.stat, A.line, A.under, A.L, A.pl))}</div>${ladderHTML(A)}${actionsHTML(A)}</div></div>${notesHTML(A)}`;
     }
     const honest = p ? '' : `<div class="pa-honest"><span class="i" aria-hidden="true">i</span><span><b>No sportsbook prop prices in our feed.</b> The chance and the fair odds are model estimates; type your book's price on any prop to see the edge against it. Coverage: NBA, NFL and college football props, plus NFL anytime touchdowns.</span></div>`;

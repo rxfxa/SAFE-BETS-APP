@@ -73,7 +73,9 @@ try {
   // ---------- tab ----------
   const tabs = await page.evaluate(() => [...document.querySelectorAll('#tabs .tab')].map(b => [b.dataset.t, b.textContent.trim()]));
   const ti = tabs.findIndex(t => t[0] === 'soccerparlays');
-  check('tab "⚽ Soccer Parlays" exists right after Trending', ti > 0 && tabs[ti - 1][0] === 'trending' && tabs[ti][1] === '⚽ Soccer Parlays', tabs.map(t => t[0]).join(','));
+  // the Parlay Checker (checker.js) sits between them: it pairs with Trending's My Parlay Picks
+  const prev = tabs.slice(0, ti).map(t => t[0]).filter(k => k !== 'checker').pop();
+  check('tab "⚽ Soccer Parlays" exists right after Trending (and the Parlay Checker)', ti > 0 && prev === 'trending' && tabs[ti][1] === '⚽ Soccer Parlays', tabs.map(t => t[0]).join(','));
   check('tab is active and rendered', await page.evaluate(() => !!document.querySelector('#tabs .tab.on[data-t="soccerparlays"]') && !!document.querySelector('#main .spnav')));
 
   // ---------- league chips ----------

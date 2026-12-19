@@ -1,0 +1,329 @@
+<title>Safe Bets Beta</title>
+<meta name="claude:search" content="A private beta community for Safe Bets testers: create an account with a one-time invite code and a texted 6-digit code, then chat in the beta group, post your bets, copy other testers' bets and follow a leaderboard of records and units. Dark navy and cyan, like a social betting feed or a tipster group. 21 and over only.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#030712;--card:#0b1324;--line:#1c2840;--ink:#e8eef8;--dim:#93a1ba;--acc:#00d3f2;--acc2:#3ec4ff;--ok:#2fd08a;--no:#ff6b6b;--warn:#ffc35a}
+:root[data-theme=light]{color-scheme:dark}:root[data-theme=dark]{color-scheme:dark}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){color-scheme:dark}}
+*{box-sizing:border-box;min-width:0}
+html,body{background:var(--bg)}
+body{color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;margin:0}
+.wrap{max-width:860px;margin:0 auto;padding-block:20px 48px;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.logo{font:700 26px/1.1 Rubik,Inter,sans-serif;letter-spacing:-.01em}.logo b{color:var(--acc)}
+.badge{font:600 12px/1 Inter,sans-serif;border:1px solid var(--acc);color:var(--acc);border-radius:99px;padding:6px 10px}
+.badge.r{border-color:var(--warn);color:var(--warn)}
+h1{font:700 34px/1.08 Rubik,Inter,sans-serif;margin:6px 0 10px}
+h2{font:700 21px/1.2 Rubik,Inter,sans-serif;margin:22px 0 10px}
+p{margin:0 0 10px}.dim{color:var(--dim)}.sm{font-size:13.5px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 5px}
+input[type=text],input[type=tel],input[type=date],input[type=number],textarea,select{width:100%;font:16px Inter,sans-serif;color:var(--ink);background:#060d1c;border:1px solid var(--line);border-radius:10px;padding:11px 12px;min-height:44px}
+textarea{min-height:88px;resize:vertical}
+input:focus-visible,textarea:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.chk{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:10px 0}.chk input{width:22px;height:22px;flex:none;margin-top:1px;accent-color:var(--acc)}
+button{font:600 15px Inter,sans-serif;border-radius:10px;min-height:44px;padding:10px 16px;cursor:pointer;border:1px solid var(--acc);background:var(--acc);color:#02121a}
+button.g{background:transparent;color:var(--acc)}button.x{background:transparent;border-color:var(--no);color:var(--no)}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:0 14px}
+.err{color:var(--no);font-weight:600;margin-top:8px}.okm{color:var(--ok);font-weight:600;margin-top:8px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 16px}
+nav button{flex:none;background:transparent;color:var(--dim);border-color:var(--line)}nav button.on{color:#02121a;background:var(--acc);border-color:var(--acc)}
+.msgs{display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow-y:auto;padding:4px}
+.m{background:#0e1830;border:1px solid var(--line);border-radius:12px;padding:9px 12px;max-width:85%}
+.m.me{align-self:flex-end;background:#062a35;border-color:#0b4a5a}
+.m .w{font-size:12.5px;color:var(--dim)}.m .w b{color:var(--acc2)}
+.m .t{white-space:pre-wrap;overflow-wrap:anywhere}
+.bet .top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.legs{margin:8px 0;padding-left:18px}.legs li{margin:2px 0}
+.st{font:600 12.5px Inter;border-radius:99px;padding:4px 9px;border:1px solid var(--line)}
+.st.won{color:var(--ok);border-color:var(--ok)}.st.lost{color:var(--no);border-color:var(--no)}.st.push{color:var(--warn);border-color:var(--warn)}.st.open{color:var(--acc2);border-color:var(--acc2)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14.5px}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--dim);font-weight:600}
+.code{font:700 30px/1.1 ui-monospace,Menlo,monospace;letter-spacing:.12em;color:var(--acc)}
+.hero{display:grid;gap:16px;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);align-items:center;margin-bottom:10px}
+.ticket{background:linear-gradient(160deg,#0a2a3d,#071225);border:1px solid #13405a;border-radius:16px;padding:16px;transform:rotate(-2deg);box-shadow:0 18px 40px #0008}
+.ticket .l{display:flex;justify-content:space-between;border-bottom:1px dashed #1f4d66;padding:7px 0;font-size:14px}.ticket .l:last-child{border:0}
+@media(max-width:640px){.hero{grid-template-columns:1fr}.ticket{transform:none}h1{font-size:30px}}
+footer{margin-top:28px;color:var(--dim);font-size:13.5px;border-top:1px solid var(--line);padding-top:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--dim)}.stack td:empty{display:none}}
+</style>
+<div class="wrap">
+<header><div class="logo">Safe <b>Bets</b> Beta</div><span class="badge">Beta tester group</span><span class="badge r">21+ only</span></header>
+<main id="app"><div class="card"><p>Loading the beta group…</p></div></main>
+<section id="appBox" hidden><div id="appEmbed" title="Safe Bets" style="height:82vh"><a href="https://claude.ai/artifact/QbHWjenPNPvnc7D16qa1ZW" style="color:#00d3f2">Open Safe Bets</a></div></section>
+<footer><p><b>21+ only. Nothing here is guaranteed.</b> Chances in Safe Bets are model estimates and parlays lose most of the time, even when priced right. This group shares picks for fun and research. It places no bets, and every bet is your own decision. Bet only where sports betting is legal for you, and only what you can afford to lose.</p><p>Gambling problem? Call or text 1-800-GAMBLER (1-800-426-2537).</p></footer>
+</div>
+<script>
+new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true});
+{
+const MAX = 10, ITER = 150000, MAIN_URL = 'https://claude.ai/artifact/QbHWjenPNPvnc7D16qa1ZW';  // 10 accounts in all; slow hashes so codes and phone numbers can't be guessed from their hashes
+const $ = id => document.getElementById(id), app = $('app');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const S = { db: null, user: null, uid: null, owner: false, email: null, canWrite: null, tab: 'app', acct: undefined, vc: null,
+  claims: new Map(), invites: new Map(), members: new Map(), chat: new Map(), bets: new Map(), accounts: new Map(), ownerinv: new Map(),
+  u21: (() => { try { return localStorage.getItem('sbbeta.u21') === '1'; } catch (e) { return false; } })(), key: '', pending: false, sure: null,
+  loaded: {}, msg: '', err: '', busy: false, newCodes: null, textCode: null, gateOk: false, slow: false };
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+async function slowHash(text, salt) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(text), 'PBKDF2', false, ['deriveBits']);
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: ITER }, k, 256));
+}
+const digits = s => String(s || '').replace(/\D/g, '');
+const normPhone = s => { const d = digits(s); return d.length === 10 ? '1' + d : d; };
+const today = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+function ageOf(dob) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob || ''); if (!m) return null; const t = today(); let a = t.getFullYear() - +m[1]; if (t.getMonth() + 1 < +m[2] || (t.getMonth() + 1 === +m[2] && t.getDate() < +m[3])) a--; return a; }
+const rnd = n => { const a = new Uint32Array(n); crypto.getRandomValues(a); return a; };
+const sixDigits = () => String(rnd(1)[0] % 1000000).padStart(6, '0');
+const INV_A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const inviteCode = () => { const r = rnd(8); return [...r].map(x => INV_A[x % 32]).join('').replace(/^(.{4})/, '$1-'); };
+const normInv = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const when = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const nameOf = uid => (S.members.get(uid) || {}).name || 'A tester';
+const profit = b => { const o = +b.odds, s = +b.stake || 0; if (b.status === 'won') return s * (o > 0 ? o / 100 : 100 / -o); if (b.status === 'lost') return -s; return 0; };
+const fmtU = x => (x > 0 ? '+' : '') + x.toFixed(2) + 'u';
+
+// who holds a seat: the earliest claim on each invite, one per phone and per email, 10 in all (every page works it out the same way)
+function seats() {
+  const out = new Map(), inv = new Set(), ph = new Set(), em = new Set();
+  const list = [...S.claims.entries()].sort((a, b) => (a[1].at || 0) - (b[1].at || 0) || (a[0] < b[0] ? -1 : 1));
+  for (const [uid, c] of list) {
+    const I = S.invites.get(c.inv);
+    let why = !I ? 'That invite code isn\'t one of the owner\'s.' : I.revoked ? 'That invite code was cancelled by the owner.' : inv.has(c.inv) ? 'That invite code was already used.'
+      : ph.has(c.ph) ? 'An account with that phone number already exists.' : c.em && em.has(c.em) ? 'An account with that email already exists.' : out.size >= MAX ? `The beta is full (${MAX} accounts).` : '';
+    if (!why) { out.set(uid, true); inv.add(c.inv); ph.add(c.ph); if (c.em) em.add(c.em); } else out.set(uid, why);
+  }
+  return out;
+}
+const seatCount = () => [...seats().values()].filter(v => v === true).length;
+const isMember = uid => { if (uid === S.uid && S.owner) return true; const m = S.members.get(uid); return !!m && (m.owner || (seats().get(uid) === true && m.verified)); };
+
+function sub(path, key, isDoc) {
+  const done = () => { if (!S.loaded[key]) S.loaded[key] = true; };
+  const t = setTimeout(() => { S.slow = true; render(); }, 10000);
+  const fail = e => { clearTimeout(t); S.loaded[key] = true; console.warn(path, e && e.code); render(); };
+  if (isDoc) return S.db.doc(path).onSnapshot(s => { if (!s.metadata.fromCache) clearTimeout(t); S[key] = s.exists ? s.data() : null; done(); render(true); }, fail);
+  S.db.collection(path).onSnapshot(q => { if (!q.metadata.fromCache) clearTimeout(t); const m = new Map(); q.docs.forEach(d => m.set(d.id, d.data())); S[key] = m; done(); render(true); }, fail);
+}
+async function boot() {
+  const [db, user] = await Promise.all([window.claude?.use?.('db'), window.claude?.use?.('user')].map(p => Promise.resolve(p).catch(() => null)));
+  if (!db || !user) { app.innerHTML = `<div class="card"><h1>Sign in to join</h1><p>The beta group works only inside claude.ai, signed in, from the invite the owner sent to your email.</p></div>`; return; }
+  S.db = db; S.user = user;
+  [S.uid, S.owner, S.email, S.canWrite] = await Promise.all([user.id(), user.isOwner(), user.email().catch(() => null), user.can('data.write').catch(() => null)]);
+  if (!S.uid) { app.innerHTML = `<div class="card"><h1>Sign in to join</h1><p>Sign in to claude.ai, then open the invite link again.</p></div>`; return; }
+  sub('claims', 'claims'); sub('invites', 'invites'); sub('members', 'members'); sub('chat', 'chat'); sub('bets', 'bets');
+  sub('accounts/' + S.uid, 'acct', true); sub('vc/' + S.uid, 'vc', true);
+  if (S.owner) { S.tab = 'owner'; sub('accounts', 'accounts'); sub('ownerinv', 'ownerinv'); }
+  render();
+}
+async function run(fn) { if (S.busy) return; S.busy = true; S.err = ''; S.msg = ''; render(); try { await fn(); } catch (e) { if (!e || !e.userMsg) console.error(e); S.err = e && e.userMsg || 'That didn\'t save. Check your connection and try again.'; } S.busy = false; render(); }
+const fail = m => { const e = new Error(m); e.userMsg = m; throw e; };
+
+// ---------- screens
+function gateHTML() {
+  return `<div class="hero"><div><h1>Join the Safe Bets beta</h1><p>A private group of up to ${MAX} testers: chat, post your bets, copy each other's and see who's really winning.</p><p class="dim sm">You'll need the one-time invite code the owner gave you, and your phone for a 6-digit code.</p></div>
+  <div class="ticket" aria-hidden="true"><div class="l"><span>Beta group</span><b>${seatCount()} of ${MAX} seats</b></div><div class="l"><span>Your invite code</span><b>one use</b></div><div class="l"><span>Text code</span><b>6 digits</b></div><div class="l"><span>Age</span><b>21+</b></div></div></div>
+  <form class="card" id="gate"><h2 style="margin-top:0">First, the beta terms</h2>
+  <label for="dob">Date of birth</label><input type="date" id="dob" required>
+  <label class="chk"><input type="checkbox" id="t21" required><span>I am 21 or older, and sports betting is legal where I live.</span></label>
+  <label class="chk"><input type="checkbox" id="tbeta" required><span>I understand this is a beta test. Safe Bets' chances are model estimates, nothing is guaranteed, and parlays lose most of the time.</span></label>
+  <label class="chk"><input type="checkbox" id="town" required><span>This group places no bets. Every bet I make is my own decision, with money I can afford to lose.</span></label>
+  <label class="chk"><input type="checkbox" id="tdata" required><span>The owner can see my name, email, phone number, date of birth and bets. The group sees my name, my posts and my bets.</span></label>
+  <button ${S.busy ? 'disabled' : ''}>Continue</button>${S.err ? `<p class="err" role="alert">${esc(S.err)}</p>` : ''}</form>`;
+}
+function signupHTML() {
+  const full = seatCount() >= MAX;
+  return `<form class="card" id="signup"><h1>Create your account</h1>
+  ${full ? `<p class="err">The beta is full (${MAX} of ${MAX} accounts). No new accounts can be made.</p>` : `<p class="dim">${MAX - seatCount()} of ${MAX} seats left.</p>`}
+  <div class="grid2"><div><label for="nm">Display name (what the group sees)</label><input type="text" id="nm" maxlength="24" required autocomplete="nickname"></div>
+  <div><label for="ph">Mobile number (for your 6-digit code)</label><input type="tel" id="ph" required autocomplete="tel" placeholder="(555) 555-0134"></div></div>
+  <label for="inv">Invite code (from the owner, works once)</label><input type="text" id="inv" required autocomplete="off" placeholder="ABCD-EFGH" style="text-transform:uppercase">
+  <p class="dim sm" style="margin-top:8px">Signed in as ${esc(S.email || 'your claude.ai account')}. One account per person, phone number and email.</p>
+  <button ${S.busy || full ? 'disabled' : ''}>${S.busy ? 'Checking your code…' : 'Create account'}</button>${S.err ? `<p class="err" role="alert">${esc(S.err)}</p>` : ''}</form>`;
+}
+function verifyHTML() {
+  const a = S.acct || {};
+  return `<form class="card" id="verify"><h1>Enter your 6-digit code</h1>
+  <p>${S.vc ? `The owner has texted a code to <b>${esc(a.phone)}</b>. Enter it below.` : `Your account is made. The owner will text a 6-digit code to <b>${esc(a.phone)}</b>. Leave this page open, or come back to it: the box works once the code is sent.`}</p>
+  <label for="vcode">Code</label><input type="text" id="vcode" inputmode="numeric" maxlength="12" autocomplete="one-time-code" ${S.vc ? '' : 'disabled'} style="font-size:22px;letter-spacing:.3em;max-width:220px">
+  <div class="row" style="margin-top:12px"><button ${S.busy || !S.vc ? 'disabled' : ''}>${S.busy ? 'Checking…' : 'Verify'}</button></div>
+  ${S.err ? `<p class="err" role="alert">${esc(S.err)}</p>` : ''}</form>`;
+}
+function blockedHTML(why) {
+  return `<div class="card"><h1>This account can't join</h1><p>${esc(why)}</p><p class="dim">The beta allows ${MAX} accounts, each with its own invite code, phone number and email. Ask the owner if you think this is wrong.</p></div>`;
+}
+const appHTML = () => `<p class="dim sm">You're logged in to the beta. The full Safe Bets app is below.</p>`;
+let EMB = null;
+async function showEmbed() {
+  const box = $('appBox'), on = S.key === 'tab:app'; box.hidden = !on; if (!on || EMB) return;
+  EMB = 'loading';
+  try { const em = await window.claude?.use?.('embed'); if (em && em.render) { EMB = await em.render($('appEmbed'), { server: 'Artifacts', tool: 'render_artifact', input: { slug: MAIN_URL, input: { beta: 1 } }, theme: 'dark' }); return; } } catch (e) { console.warn('embed', e); }
+  EMB = 'none'; $('appEmbed').innerHTML = `<p>The app can't be shown inside this page here. <a href="${MAIN_URL}" style="color:var(--acc)">Open Safe Bets</a></p>`;
+}
+function tabsHTML() {
+  const T = [['app', 'Safe Bets app'], ['group', 'Beta group'], ['bets', 'Bets'], ['board', 'Leaderboard'], ['mine', 'My bets'], ...(S.owner ? [['owner', 'Owner']] : [])];
+  return `<nav aria-label="Beta sections">${T.map(([k, l]) => `<button type="button" data-tab="${k}" class="${S.tab === k ? 'on' : ''}" aria-pressed="${S.tab === k}">${l}</button>`).join('')}</nav>`;
+}
+function allMsgs() { const L = []; for (const [uid, d] of S.chat) if (isMember(uid)) for (const m of (d.msgs || [])) L.push({ ...m, uid }); return L.sort((a, b) => a.at - b.at).slice(-200); }
+function msgsHTML() { const L = allMsgs(); return L.length ? L.map(m => `<div class="m ${m.uid === S.uid ? 'me' : ''}"><div class="w"><b>${esc(nameOf(m.uid))}</b> · ${esc(when(m.at))}</div><div class="t">${esc(m.t)}</div></div>`).join('') : '<p class="dim">No messages yet. Say hi to the group.</p>'; }
+function groupHTML() {
+  return `<h1>Beta group</h1><p class="dim">Everyone in the beta, in one chat. Be kind; no paid picks or spam.</p>
+  <div class="card"><div class="msgs" id="msgs" aria-live="polite">${msgsHTML()}</div>
+  <form id="say" class="row" style="margin-top:10px"><input type="text" id="sayt" maxlength="500" placeholder="Message the beta group" style="flex:1 1 220px" aria-label="Message"><button ${S.busy ? 'disabled' : ''}>Send</button></form>${S.err ? `<p class="err" role="alert">${esc(S.err)}</p>` : ''}</div>`;
+}
+function allBets() { const L = []; for (const [uid, d] of S.bets) if (isMember(uid)) for (const b of (d.list || [])) L.push({ ...b, uid }); return L.sort((a, b) => b.at - a.at); }
+function betHTML(b, mine) {
+  const src = b.copiedFrom ? ` · copied from ${esc(b.copiedFrom.name)}` : '', cp = allBets().filter(x => x.copiedFrom && x.copiedFrom.uid === b.uid && x.copiedFrom.id === b.id).length;
+  return `<div class="card bet"><div class="top"><div><b>${esc(nameOf(b.uid))}</b> <span class="dim sm">${esc(when(b.at))}${src}</span></div><span class="st ${esc(b.status)}">${esc(b.status === 'open' ? 'Open' : b.status === 'won' ? 'Won' : b.status === 'lost' ? 'Lost' : 'Push')}</span></div>
+  <ol class="legs">${(b.legs || []).map(l => `<li>${esc(l)}</li>`).join('')}</ol>
+  <div class="row sm"><span>Odds <b>${esc(+b.odds > 0 ? '+' + b.odds : b.odds)}</b></span><span>Stake <b>${esc(b.stake)}u</b></span>${b.book ? `<span class="dim">${esc(b.book)}</span>` : ''}${b.status !== 'open' ? `<span>Result <b>${esc(fmtU(profit(b)))}</b></span>` : ''}${cp ? `<span class="dim">copied ${cp}×</span>` : ''}</div>
+  ${b.note ? `<p class="dim sm" style="margin-top:6px">${esc(b.note)}</p>` : ''}
+  <div class="row" style="margin-top:10px">${mine ? (b.status === 'open' ? ['won', 'lost', 'push'].map(s => `<button type="button" class="g" data-settle="${esc(b.id)}" data-s="${s}">Mark ${s}</button>`).join('') : `<button type="button" class="g" data-settle="${esc(b.id)}" data-s="open">Reopen</button>`) + `<button type="button" class="x" data-del="${esc(b.id)}">Delete</button>`
+    : b.uid !== S.uid && b.status === 'open' ? `<button type="button" class="g" data-copy="${esc(b.uid)}|${esc(b.id)}">Copy bet</button>` : ''}</div></div>`;
+}
+function betsHTML() {
+  const L = allBets();
+  return `<h1>Bets</h1><p class="dim">Every tester's bets, newest first. Copy an open one to add it to My bets. Results are marked by whoever posted the bet.</p>${L.length ? L.slice(0, 80).map(b => betHTML(b, false)).join('') : '<div class="card"><p class="dim">No bets yet. Post the first one in My bets.</p></div>'}`;
+}
+function boardHTML() {
+  const R = [];
+  for (const uid of S.members.keys()) { if (!isMember(uid)) continue; const L = ((S.bets.get(uid) || {}).list || []), st = L.filter(b => b.status !== 'open');
+    const w = st.filter(b => b.status === 'won').length, l = st.filter(b => b.status === 'lost').length, p = st.filter(b => b.status === 'push').length, risk = st.reduce((a, b) => a + (+b.stake || 0), 0), pr = st.reduce((a, b) => a + profit(b), 0);
+    const copies = allBets().filter(b => b.copiedFrom && b.copiedFrom.uid === uid).length;
+    R.push({ uid, w, l, p, open: L.length - st.length, pr, roi: risk ? pr / risk : null, copies, n: st.length }); }
+  R.sort((a, b) => b.pr - a.pr || b.w - a.w);
+  return `<h1>Leaderboard</h1><p class="dim">Units won or lost on settled bets (1u = your usual stake). A handful of bets is a small sample: luck swings it more than skill.</p>
+  <div class="card scroll"><table class="stack"><thead><tr><th>Tester</th><th>Record</th><th>Units</th><th>ROI</th><th>Open</th><th>Copied</th></tr></thead><tbody>
+  ${R.map(r => `<tr><td><b>${esc(nameOf(r.uid))}</b>${r.n && r.n < 20 ? ' <span class="dim sm">(small sample)</span>' : ''}</td><td>${r.w}-${r.l}${r.p ? '-' + r.p : ''}</td><td>${esc(fmtU(r.pr))}</td><td>${r.roi == null ? '–' : esc((r.roi * 100).toFixed(1) + '%')}</td><td>${r.open}</td><td>${r.copies}</td></tr>`).join('') || '<tr><td colspan="6" class="dim">No testers yet.</td></tr>'}</tbody></table></div>`;
+}
+function mineHTML() {
+  const L = allBets().filter(b => b.uid === S.uid);
+  return `<h1>My bets</h1><form class="card" id="addbet"><h2 style="margin-top:0">Post a bet</h2>
+  <label for="blegs">Legs, one per line</label><textarea id="blegs" maxlength="1500" required placeholder="Celtics moneyline&#10;Tatum over 26.5 points"></textarea>
+  <div class="grid2"><div><label for="bodds">Odds (American)</label><input type="number" id="bodds" required step="1" placeholder="+250"></div><div><label for="bstake">Stake (units)</label><input type="number" id="bstake" required min="0.1" max="100" step="0.1" value="1"></div>
+  <div><label for="bbook">Book (optional)</label><input type="text" id="bbook" maxlength="30"></div><div><label for="bnote">Note (optional)</label><input type="text" id="bnote" maxlength="200"></div></div>
+  <div class="row" style="margin-top:12px"><button ${S.busy ? 'disabled' : ''}>Post bet</button></div>${S.err ? `<p class="err" role="alert">${esc(S.err)}</p>` : ''}${S.msg ? `<p class="okm" role="status">${esc(S.msg)}</p>` : ''}</form>
+  ${L.map(b => betHTML(b, true)).join('') || '<p class="dim">You haven\'t posted a bet yet.</p>'}`;
+}
+function ownerHTML() {
+  const se = seats(), accts = [...S.accounts.entries()].sort((a, b) => (a[1].at || 0) - (b[1].at || 0)), invs = [...S.invites.entries()];
+  const usedBy = new Map(); for (const [uid, c] of S.claims) if (se.get(uid) === true) usedBy.set(c.inv, uid);
+  return `<h1>Owner</h1><p class="dim">Only you see this tab. Testers can't read accounts, phone numbers or invite codes.</p>
+  <div class="card"><h2 style="margin-top:0">Invite codes · ${seatCount()} of ${MAX} seats taken</h2>
+  <p class="sm dim">Each code works once. You can make up to ${MAX} that aren't cancelled. Send one to each tester, and invite their email to this page as an Editor (with the public link off).</p>
+  <div class="row"><button type="button" data-mkinv ${S.busy || invs.filter(([, i]) => !i.revoked).length >= MAX ? 'disabled' : ''}>Make an invite code</button></div>
+  ${S.newCodes ? `<p class="okm">New code: <span class="code">${esc(S.newCodes)}</span></p>` : ''}
+  <div class="scroll"><table class="stack"><thead><tr><th>Code</th><th>Status</th><th></th></tr></thead><tbody>${invs.map(([h, i]) => { const u = usedBy.get(h), plain = (S.ownerinv.get(h) || {}).code || '(hidden)';
+    return `<tr><td><b>${esc(plain)}</b></td><td>${i.revoked ? 'Cancelled' : u ? 'Used by ' + esc(nameOf(u)) : 'Unused'}</td><td>${!i.revoked && !u ? `<button type="button" class="x" data-revinv="${esc(h)}">Cancel</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="3" class="dim">No codes yet.</td></tr>'}</tbody></table></div></div>
+  ${S.textCode ? `<div class="card" role="status"><h2 style="margin-top:0">Text this code to ${esc(S.textCode.name)}</h2><p class="code">${esc(S.textCode.code)}</p><p>To <b>${esc(S.textCode.phone)}</b>: "Your Safe Bets Beta code is ${esc(S.textCode.code)}"</p><p><a href="sms:${esc(digits(S.textCode.phone))}?&body=${encodeURIComponent('Your Safe Bets Beta code is ' + S.textCode.code)}" style="color:var(--acc)">Open Messages</a> <span class="dim sm">(may not open from here: copy the number and code above)</span></p><p class="dim sm">The app can't send texts itself. The code works until you make a new one.</p></div>` : ''}
+  <div class="card"><h2 style="margin-top:0">Accounts</h2><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Contact</th><th>Age</th><th>Status</th><th>Bets</th><th></th></tr></thead><tbody>
+  ${accts.map(([uid, a]) => { const s = se.get(uid), L = ((S.bets.get(uid) || {}).list || []), pr = L.reduce((x, b) => x + profit(b), 0);
+    const status = s !== true ? 'Blocked: ' + (s || 'no claim') : a.verified ? 'Verified' : 'Waiting for text code';
+    return `<tr><td><b>${esc(a.name)}</b><br><span class="dim sm">joined ${esc(when(a.at))}</span></td><td>${esc(a.phone)}<br><span class="dim sm">${esc(a.email || '')}</span></td><td>${esc(ageOf(a.dob) ?? '?')}</td><td>${esc(status)}</td><td>${L.length} (${esc(fmtU(pr))})</td>
+    <td><div class="row">${s === true && !a.verified ? `<button type="button" data-mkvc="${esc(uid)}">Make text code</button>` : ''}<button type="button" class="x" data-rm="${esc(uid)}">${S.sure === uid ? 'Tap again to remove' : 'Remove'}</button></div></td></tr>`; }).join('') || '<tr><td colspan="6" class="dim">No accounts yet.</td></tr>'}
+  </tbody></table></div><p class="dim sm">Remove deletes the account and cancels its invite code, freeing the seat for a new code.</p></div>
+  ${S.err ? `<p class="err" role="alert">${esc(S.err)}</p>` : ''}`;
+}
+const typing = () => { const a = document.activeElement; return !!a && app.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox'; };
+function screen() {
+  if (S.owner) return { k: 'tab:' + S.tab, h: () => tabsHTML() + ({ app: appHTML, group: groupHTML, bets: betsHTML, board: boardHTML, mine: mineHTML, owner: ownerHTML }[S.tab] || ownerHTML)() };
+  if (S.canWrite === false && !S.acct) return { k: 'noinv', h: () => `<div class="card"><h1>Ask for an invite</h1><p>You can see this page, but your access can't save an account. The owner has to invite your email to this page as an Editor first.</p></div>` };
+  if (!S.acct && S.u21) return { k: 'u21', h: () => `<div class="card"><h1>Sorry, 21+ only</h1><p>The Safe Bets beta is only for people 21 and over.</p></div>` };
+  if (!S.acct) { if (!S.gateOk) { try { const g = sessionStorage.getItem('sbbeta.gate'); if (g && ageOf(g) >= 21) { S.dob = g; S.gateOk = true; } } catch (e) {} } return S.gateOk ? { k: 'signup', h: signupHTML } : { k: 'gate', h: gateHTML }; }
+  const st = seats().get(S.uid);
+  if (st !== true) return { k: 'blocked', h: () => blockedHTML(st || 'Your account wasn\'t found.') };
+  if (!S.acct.verified) return { k: 'verify:' + !!S.vc, h: verifyHTML };
+  return { k: 'tab:' + S.tab, h: () => tabsHTML() + ({ app: appHTML, group: groupHTML, bets: betsHTML, board: boardHTML, mine: mineHTML }[S.tab] || groupHTML)() };
+}
+// live updates never redraw a form someone is typing in: the chat list refreshes in place and the rest waits for them to leave the box
+function render(live) {
+  const need = S.owner ? ['claims', 'invites', 'members', 'acct', 'accounts'] : ['claims', 'invites', 'members', 'acct'];
+  if (!S.db) return;
+  if (!need.every(k => S.loaded[k])) { app.innerHTML = `<div class="card"><p>${S.slow ? 'The beta group can\'t be reached yet. Check your connection; it keeps trying.' : 'Loading the beta group…'}</p></div>`; return; }
+  const sc = screen();
+  if (live && sc.k === S.key && typing()) { S.pending = true; if (sc.k === 'tab:group') paintMsgs(); return; }
+  S.pending = false;
+  const keep = document.activeElement && document.activeElement.id, vals = {}, ms0 = $('msgs');
+  const atEnd = !ms0 || ms0.scrollHeight - ms0.scrollTop - ms0.clientHeight < 60, top = ms0 ? ms0.scrollTop : 0;
+  app.querySelectorAll('input[id],textarea[id]').forEach(x => { vals[x.id] = x.type === 'checkbox' ? x.checked : x.value; });
+  const same = sc.k === S.key; S.key = sc.k;
+  app.innerHTML = sc.h();
+  if (same) for (const [id, v] of Object.entries(vals)) { const x = $(id); if (!x || x.disabled) continue; if (x.type === 'checkbox') x.checked = v; else if (!x.value || x.value === x.defaultValue) x.value = v; }
+  const f = S.refocus || keep; S.refocus = null; if (f && $(f)) $(f).focus();
+  const ms = $('msgs'); if (ms) ms.scrollTop = atEnd || S.stick || !same ? ms.scrollHeight : top; S.stick = false;
+  showEmbed();
+}
+function paintMsgs() { const ms = $('msgs'); if (!ms) return; const atEnd = ms.scrollHeight - ms.scrollTop - ms.clientHeight < 60, top = ms.scrollTop; ms.innerHTML = msgsHTML(); ms.scrollTop = atEnd ? ms.scrollHeight : top; }
+document.addEventListener('focusout', () => setTimeout(() => { if (S.pending && !typing()) render(); }, 0));
+
+// ---------- actions
+async function signup() {
+  const name = $('nm').value.trim(), phone = $('ph').value.trim(), inv = normInv($('inv').value);
+  if (name.length < 2) fail('Pick a display name of 2 or more characters.');
+  const pn = normPhone(phone); if (pn.length < 11 || pn.length > 15) fail('Enter a full mobile number, like (555) 555-0134.');
+  if (inv.length !== 8) fail('The invite code has 8 letters and numbers, like ABCD-EFGH.');
+  const [ih, ph, em] = await Promise.all([slowHash(inv, 'sbbeta-invite-v1'), slowHash(pn, 'sbbeta-phone-v1'), S.email ? slowHash(S.email.trim().toLowerCase(), 'sbbeta-email-v1') : null]);
+  const I = S.invites.get(ih); if (!I || I.revoked) fail('That invite code doesn\'t work. Check it with the owner.');
+  const se = seats(), taken = [...S.claims.entries()].filter(([u]) => se.get(u) === true).map(([, c]) => c);
+  if (taken.some(c => c.inv === ih)) fail('That invite code was already used.');
+  if (taken.some(c => c.ph === ph)) fail('An account with that phone number already exists.');
+  if (em && taken.some(c => c.em === em)) fail('An account with that email already exists.');
+  if (taken.length >= MAX) fail(`The beta is full (${MAX} accounts).`);
+  const at = Date.now();
+  await S.db.doc('claims/' + S.uid).set({ inv: ih, ph, em, at });
+  await S.db.doc('members/' + S.uid).set({ name, joined: at, verified: false });
+  await S.db.doc('accounts/' + S.uid).set({ name, phone, email: S.email || '', dob: S.dob, at, verified: false, terms: 'beta-21-v1' });
+}
+async function verify() {
+  const code = digits($('vcode').value); if (code.length !== 6) fail('Enter the 6 digits from the text.');
+  const k = 'sbbeta.tries.' + (S.vc.made || 0), t = (() => { try { return JSON.parse(localStorage.getItem(k) || '[]').filter(x => x > Date.now() - 36e5); } catch (e) { return []; } })();
+  if (t.length >= 5) fail('Too many tries. Wait an hour, or ask the owner for a new code.');
+  const h = await slowHash(code, S.vc.salt + S.uid);
+  if (h !== S.vc.hash) { try { localStorage.setItem(k, JSON.stringify([...t, Date.now()])); } catch (e) {} fail('That code doesn\'t match. Check the text and try again.'); }
+  await S.db.doc('accounts/' + S.uid).update({ verified: true, verifiedAt: Date.now() });
+  await S.db.doc('members/' + S.uid).update({ verified: true });
+}
+async function say() {
+  const t = $('sayt').value.trim(); if (!t) return;
+  const d = S.chat.get(S.uid) || { msgs: [] }, msgs = [...(d.msgs || []), { id: Date.now().toString(36) + rnd(1)[0].toString(36), t: t.slice(0, 500), at: Date.now() }].slice(-80);
+  await S.db.doc('chat/' + S.uid).set({ msgs }); $('sayt').value = ''; S.refocus = 'sayt'; S.stick = true;
+}
+async function saveBets(list) { await S.db.doc('bets/' + S.uid).set({ list: list.slice(0, 150) }); }
+const myBets = () => [...(((S.bets.get(S.uid) || {}).list) || [])];
+async function addBet() {
+  const legs = $('blegs').value.split('\n').map(s => s.trim()).filter(Boolean).slice(0, 15), odds = Math.round(+$('bodds').value), stake = +(+$('bstake').value).toFixed(2);
+  if (!legs.length) fail('Add at least one leg.'); if (!odds || Math.abs(odds) < 100) fail('Odds are American, like +250 or -120.'); if (!(stake > 0)) fail('Enter a stake in units.');
+  await saveBets([{ id: Date.now().toString(36), legs, odds, stake, book: $('bbook').value.trim(), note: $('bnote').value.trim(), at: Date.now(), status: 'open' }, ...myBets()]);
+  ['blegs', 'bodds', 'bbook', 'bnote'].forEach(id => { $(id).value = ''; }); S.msg = 'Posted to the group.';
+}
+async function ensureOwnerMember() { if (S.owner && !S.members.get(S.uid)) await S.db.doc('members/' + S.uid).set({ name: 'Safe Bets (owner)', joined: Date.now(), verified: true, owner: true }); }
+
+app.addEventListener('submit', e => { e.preventDefault(); const id = e.target.id;
+  if (id === 'gate') { const dob = $('dob').value, a = ageOf(dob); if (a == null) { S.err = 'Enter your date of birth.'; return render(); } if (a < 21) { S.u21 = true; try { localStorage.setItem('sbbeta.u21', '1'); } catch (e) {} return render(); } S.dob = dob; S.gateOk = true; try { sessionStorage.setItem('sbbeta.gate', dob); } catch (e) {} S.err = ''; return render(); }
+  if (id === 'signup') return run(signup);
+  if (id === 'verify') return run(verify);
+  if (id === 'say') return run(async () => { await ensureOwnerMember(); await say(); });
+  if (id === 'addbet') return run(async () => { await ensureOwnerMember(); await addBet(); });
+});
+app.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.tab) { S.tab = d.tab; S.err = ''; S.msg = ''; return render(); }
+  if (d.settle) return run(() => saveBets(myBets().map(x => x.id === d.settle ? { ...x, status: d.s } : x)));
+  if (d.del) return run(() => saveBets(myBets().filter(x => x.id !== d.del)));
+  if (d.copy) return run(async () => { const [u, id] = d.copy.split('|'), src = ((S.bets.get(u) || {}).list || []).find(x => x.id === id); if (!src) fail('That bet is gone.');
+    if (myBets().some(x => x.copiedFrom && x.copiedFrom.uid === u && x.copiedFrom.id === id)) fail('You already copied this bet.');
+    await ensureOwnerMember(); await saveBets([{ id: Date.now().toString(36), legs: src.legs, odds: src.odds, stake: src.stake, book: '', note: '', at: Date.now(), status: 'open', copiedFrom: { uid: u, id, name: nameOf(u) } }, ...myBets()]); S.tab = 'mine'; S.msg = 'Copied to My bets.'; });
+  if (d.mkinv !== undefined) return run(async () => { const code = inviteCode(), h = await slowHash(normInv(code), 'sbbeta-invite-v1');
+    await S.db.doc('invites/' + h).set({ made: Date.now() }); await S.db.doc('ownerinv/' + h).set({ code }); S.newCodes = code; });
+  if (d.revinv) return run(() => S.db.doc('invites/' + d.revinv).set({ ...(S.invites.get(d.revinv) || {}), revoked: true }));
+  if (d.mkvc) return run(async () => { const a = S.accounts.get(d.mkvc), code = sixDigits(), salt = hex(rnd(4).buffer);
+    await S.db.doc('vc/' + d.mkvc).set({ salt, hash: await slowHash(code, salt + d.mkvc), made: Date.now() }); S.textCode = { code, phone: a.phone, name: a.name }; });
+  if (d.rm) { if (S.sure !== d.rm) { S.sure = d.rm; return render(); } S.sure = null;
+    return run(async () => { const c = S.claims.get(d.rm); if (c && S.invites.get(c.inv) && seats().get(d.rm) === true) await S.db.doc('invites/' + c.inv).set({ ...S.invites.get(c.inv), revoked: true });
+      for (const p of ['claims', 'members', 'accounts', 'chat', 'bets', 'vc']) await S.db.doc(p + '/' + d.rm).delete(); }); }
+});
+boot();
+}
+</script>

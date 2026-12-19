@@ -51,6 +51,18 @@ and how the owner wants things done. The nightly run adds a dated line to "Chang
   - A line counts only if the viewer typed it or it is the app's own.
 - **Polymarket matching** (Sharp Board, Games leans, Polymarket tab): a strict matcher, `__sharp.match`. A bare college nickname counts only when the abbreviation runs through the full name, and ties don't match.
 
+## Private beta and the web version (2026-12-19)
+- **The owner asked for:** 10 beta testers, 21+, invite-only accounts with a texted 6-digit code, a group chat, shared bets ("like Polymarket": track, copy), an admin side only they see, no direct access to the app, and a web URL that isn't the claude.ai link.
+- **Safe Bets Beta** (beta.html): https://claude.ai/artifact/RBKQe8F8NKUzgwYmG91Sqe (private; testers are invited by email as Editors with the public link off, because outside viewers by public link can't save data).
+  - Steps: 21+ terms (DOB, 4 boxes; under 21 sticks) → account (name, phone, one-time invite code) → the owner presses "Make text code" on the Owner tab and texts it by hand (no SMS service: no server, no API keys) → app tabs: Safe Bets app (embeds the main app with input {beta: 1}), Beta group (chat), Bets (copy), Leaderboard, My bets.
+  - Limits: 10 seats, one per invite code / phone / email, worked out the same way on every page from `claims` (earliest wins). Codes and phones are stored as PBKDF2 hashes. All checks are client-side (a tester with devtools could mark themselves verified): said to the owner.
+  - db rules: accounts / vc / ownerinv owner-only; invites, claims, members, chat, bets readable by members, each writes their own `{self}` doc. tests/beta.test.mjs runs it on a mock store.
+  - "beta report" from the owner = read the beta db with ArtifactData and summarise accounts and bets here only.
+- **Main app lock** (index.html #betaLock): on claude.ai only the owner, or the app embedded by the beta page, gets in; others see a link to the beta. Local copies (tests) skip it.
+- **Web version:** GitHub Pages from this branch (turned on 2026-12-19 by the owner as rxfxa; never use the rxfxaa account): https://rxfxa.github.io/safe-bets-app/. Off claude.ai the app asks for a personal access code (the Plans codes, signed by the owner's key; any plan opens it; remembered per browser). plans.json `webOnly: true` keeps codes off on claude.ai. Codes work only once the owner sends the public key from Plans → Owner tools (still null). tests/webgate.test.mjs. The repo is public, so the code is readable there.
+- **Chat (ask.js) uses little AI:** plain lookups (player stats, a prop, a game, a team, leaders, top props, track record, start / sit) are answered by the engine with no AI call; questions with why / how / should / break down go to Claude at low effort with a short history (owner: ~10 users, "use the least amount of data").
+- The owner's setup steps were sent as a PDF.
+
 ## Plans and access tiers (2026-11-25; tiers.js, plans.json, tools/license.mjs)
 - The owner asked for "a subscription based payment system ... fantasy only, betting and fantasy ... and everything the app offers (Low-Mid-High Tier). More money more access".
 - **Owner's choices:** unlock codes on this link (no server), Stripe payment links, these prices and tiers, and a free preview.

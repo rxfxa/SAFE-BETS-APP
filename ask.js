@@ -2267,7 +2267,7 @@
   }
 
   // ---------------------------------------------------------------- Claude (the `sample` capability)
-  const QK = 'fm2.ask.quick', ST = { quick: (() => { try { return localStorage.getItem(QK) !== '0'; } catch (e) { return true; } })(), msgs: [], busy: false, ctl: null, draft: '', ai: 'checking', toolsOk: true, maxTools: 0, offWhy: '', seq: 0, live: '', gen: 0 };
+  const ST = { quick: true, msgs: [], busy: false, ctl: null, draft: '', ai: 'checking', toolsOk: true, maxTools: 0, offWhy: '', seq: 0, live: '', gen: 0 };
   let sampleFn = null, aiInit = null;
   function initAI() {
     if (aiInit) return aiInit;
@@ -2780,7 +2780,7 @@
   <button type="button" class="ask-scan" data-ask-scan aria-label="Scan a slip (opens Slip Check)" title="Scan a slip">${ICON.cam}<span>Scan a slip</span></button>
   <textarea class="ask-input" rows="1" maxlength="600" placeholder="Ask Safe Bets anything" aria-label="Ask Safe Bets anything" enterkeyhint="send">${esc(ST.draft)}</textarea>
   ${ST.busy ? `<button type="button" class="ask-send ask-stop" data-ask-stop aria-label="Stop">${ICON.stop}</button>` : `<button type="submit" class="ask-send" aria-label="Send">${ICON.send}</button>`}
-</form><p class="ask-foot">${esc(footText())}</p><label class="ask-quick"><input type="checkbox" data-ask-quick${ST.quick ? ' checked' : ''}> Quick answers: plain lookups use the app's own numbers, no AI (saves usage)</label></div>`;
+</form><p class="ask-foot">${esc(footText())}</p></div>`;
   }
   function statusHTML(a) {
     if (!a.busy) return '';
@@ -2860,7 +2860,6 @@
     const form = root.querySelector('.ask-compose'), ta = root.querySelector('.ask-input');
     form.addEventListener('submit', e => { e.preventDefault(); if (!ST.busy) ask(ta.value); });
     ta.addEventListener('input', () => { ST.draft = ta.value; grow(ta); });
-    const qb = root.querySelector('[data-ask-quick]'); if (qb) qb.addEventListener('change', () => { ST.quick = qb.checked; try { localStorage.setItem(QK, ST.quick ? '1' : '0'); } catch (e) {} });
     ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!ST.busy) ask(ta.value); } });
     root.addEventListener('click', e => {
       const t = e.target.closest('[data-ask-q],[data-ask-scan],[data-ask-stop],[data-ask-new],[data-ask-slip],[data-ask-an],[data-ask-fu],[data-ask-retry],[data-ask-open]'); if (!t) return;
@@ -2932,7 +2931,6 @@ body:has(#slipbar.on) .ask-dock{bottom:76px}
 .ask-scan:hover{color:#fff;border-color:rgba(var(--acc-rgb),.5)}
 .ask-scan span{display:none}
 @media(min-width:600px){.ask-scan span{display:inline}}
-.ask-quick{display:flex;gap:6px;align-items:center;justify-content:center;margin-top:4px;font:400 11.5px/1.4 var(--fui);color:#ffffff8c;cursor:pointer}.ask-quick input{accent-color:var(--acc,#00d3f2)}
 .ask-foot{margin-top:7px;text-align:center;font:400 11.5px/1.4 var(--fui);color:#ffffff6b}
 .ask-top{display:flex;align-items:center;gap:10px;max-width:780px;width:100%;margin:0 auto}
 .ask-top .ui-kick{flex:1}

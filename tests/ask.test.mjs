@@ -296,8 +296,8 @@ const noHScroll = page => page.evaluate(() => document.documentElement.scrollWid
   // rate limited: say so and keep the question in the box
   await page.evaluate(() => { window.__mock = 'rate_limited'; });
   await askQ(page, 'Best props tonight?');
-  const RL = await page.evaluate(() => ({ err: (document.querySelector('.ask-a:last-child .ask-err') || {}).textContent || '', box: document.querySelector('.ask-input').value, ai: __ask.state.ai }));
-  check('rate_limited: tells the viewer and keeps the question in the box (no retry loop)', /Too many questions/.test(RL.err) && RL.box === 'Best props tonight?' && RL.ai === 'ready', JSON.stringify(RL));
+  const RL = await page.evaluate(() => ({ err: (document.querySelector('.ask-a:last-child .ask-err') || {}).textContent || '', note: (document.querySelector('.ask-a:last-child .ask-note') || {}).textContent || '', text: document.querySelector('.ask-a:last-child .ask-text').textContent, ai: __ask.state.ai }));
+  check('rate_limited: the app\'s own answer at once with a quiet note, no error (no retry loop)', !RL.err && /busy/.test(RL.note) && RL.text.length > 20 && RL.ai === 'ready', JSON.stringify(RL));
 
   // a price and a line that only Claude wrote never reach the card; a price the viewer typed does
   await page.evaluate(() => { window.__mock = 'inject'; });
@@ -344,7 +344,7 @@ const noHScroll = page => page.evaluate(() => document.documentElement.scrollWid
   // every other error code
   const errCase = async (mode, q) => { await page.evaluate(m => { window.__mock = m; }, mode); await askQ(page, q); return page.evaluate(() => { const a = document.querySelector('.ask-a:last-child'); return { text: a.querySelector('.ask-text').textContent, err: (a.querySelector('.ask-err') || {}).textContent || '', note: (a.querySelector('.ask-note') || {}).textContent || '', card: !!a.querySelector('.ask-pc'), retry: !!a.querySelector('[data-ask-retry]'), box: document.querySelector('.ask-input').value, ai: __ask.state.ai, toolsOk: __ask.state.toolsOk }; }); };
   let EC = await errCase('err:session_expired', 'Maxey points?');
-  check('session_expired: say so, keep the question in the box', /sign-in expired/.test(EC.err) && EC.box === 'Maxey points?' && EC.ai === 'ready', JSON.stringify(EC));
+  check('session_expired: the app\'s own answer, with a note to sign in again', !EC.err && /sign-in expired/.test(EC.note) && EC.text.length > 20 && EC.ai === 'ready', JSON.stringify(EC));
   EC = await errCase('err:refused:Partial words', 'Maxey points?');
   check('refused: the partial text is withdrawn, the viewer is told', EC.text === '' && /declined/.test(EC.err), JSON.stringify(EC));
   EC = await errCase('err:empty_completion', 'Maxey points?');

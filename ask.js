@@ -2087,6 +2087,9 @@
     tools_unavailable: 'This view can\'t run the app\'s tools for Claude, so this is the app\'s own read. Ask again for a Claude answer built on these numbers.',
     bug: 'Claude couldn\'t take this question, so this is the app\'s own read of the numbers.',
     engine: 'Built by the app\'s own engine (no AI needed). Ask about any leg for a breakdown.',
+    usage_limit: 'Your Claude usage limit is reached for now, so this is the app\'s own read of the numbers. Plain questions keep working.',
+    busy: 'Claude is busy right now, so this is the app\'s own read of the numbers. Ask again in a moment for a Claude answer.',
+    expired: 'Your Claude sign-in expired, so this is the app\'s own read. Sign in again for Claude answers.',
     quick: 'Quick answer from the app\'s own numbers (no AI used). Ask "why" or "break it down" for a Claude answer.',
   };
   async function runLocal(a, q) {
@@ -2359,8 +2362,9 @@
       case 'not_granted': case 'sampling_disabled': case 'not_declared': case 'capability_disabled': case 'capability_removed':
         ST.ai = 'off'; ST.offWhy = code; return offlineAnswer(a, q, code === 'not_granted' || code === 'sampling_disabled' ? code : 'off');
       case 'tools_unavailable': ST.toolsOk = false; return offlineAnswer(a, q, 'tools_unavailable');
-      case 'rate_limited': a.text = keep; a.err = e.reason === 'usage_limit' ? 'You\'ve reached your Claude usage limit, so Claude can\'t answer right now. Try again later.' : 'Too many questions at once. Wait a moment, then send again.'; ST.draft = q; return;
-      case 'session_expired': a.text = keep; a.err = 'Your Claude sign-in expired. Sign in again, then send your question again.'; ST.draft = q; return;
+      // never leave the viewer stuck: the app's own answer comes at once, with a quiet note (owner: no interruptions)
+      case 'rate_limited': return offlineAnswer(a, q, e.reason === 'usage_limit' ? 'usage_limit' : 'busy');
+      case 'session_expired': return offlineAnswer(a, q, 'expired');
       case 'refused': a.text = ''; a.err = 'Claude declined this question. Try asking it a different way.'; return;
       case 'empty_completion': a.text = ''; a.err = 'No answer came back. Try a shorter or simpler question.'; return;
       case 'prompt_too_large': a.text = keep; a.err = 'This chat is too long for one answer. Start a new chat and ask again.'; return;

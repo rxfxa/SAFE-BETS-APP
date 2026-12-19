@@ -2,6 +2,7 @@
  "note":"Plans and access (tiers.js). publicKey: the owner's signing key's public half (Owner tools on the Plans page, or tools/license.mjs keygen); while it is null, plans are off and every screen is open. links: Stripe payment links per plan and period. revoked: ids of cancelled unlock codes.",
  "publicKey":null,
  "enforceLocal":false,
+ "webOnly":true,
  "revoked":[],
  "contact":"",
  "afterPay":"",

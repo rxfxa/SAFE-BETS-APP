@@ -54,7 +54,9 @@
   // plans are on when plans.json has a key; while it loads (or if it fails) a key seen here before keeps them on
   const PK0 = (() => { const k = LS.get('pk', null); return pubOk(k) ? k : null; })();
   const keyNow = () => (CFGST === 'ok' ? (pubOk(CFG.publicKey) ? CFG.publicKey : null) : PK0);
-  const enforced = () => !!keyNow() && !(isLocal() && !(CFG && CFG.enforceLocal));
+  // webOnly (owner, 2026-12-19): codes are asked for only on the web version; on claude.ai the beta login guards the app instead
+  const onClaude = () => !!(window.claude && typeof window.claude.use === 'function');
+  const enforced = () => !!keyNow() && !(isLocal() && !(CFG && CFG.enforceLocal)) && !(CFG && CFG.webOnly && onClaude());
   const pending = () => enforced() && (CFGST === 'loading' || !ST.checked);
   // expiry against the newer of this device's clock and the feed's server time (setting a phone back doesn't extend a code)
   const nowMs = () => Math.max(Date.now(), Date.parse(((SB.DATA || {}).updated) || '') || 0);
@@ -395,7 +397,7 @@ textarea.pw-in{min-height:96px;padding:10px 14px;resize:vertical;font-size:12.5p
   });
   document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('[data-pw-own]')) UI.own.open = e.target.open; }, true);
 
-  window.__tiers = { NEED, needOf, can, rank, enforced, pending, checkCode, refreshState, issue, get state() { return { ...ST, owner: OWNER, cfg: CFGST }; }, get CFG() { return CFG; } };
+  window.__tiers = { NEED, needOf, can, rank, enforced, pending, onClaude, saveCode: c => LS.set('code', String(c).replace(/\s+/g, '')), checkCode, refreshState, issue, get state() { return { ...ST, owner: OWNER, cfg: CFGST }; }, get CFG() { return CFG; } };
   SB.paywall = { can, rank, needOf, get tier() { return OWNER ? 'high' : enforced() ? ST.tier : 'all'; } };
   loadCfg();
 })();

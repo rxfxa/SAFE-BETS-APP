@@ -621,8 +621,15 @@ h2{font:700 19px/1.2 'Rubik',sans-serif!important;letter-spacing:-.01em}
 {const BETA_URL='https://claude.ai/artifact/RBKQe8F8NKUzgwYmG91Sqe',L=document.getElementById('betaLock'),M=document.getElementById('betaLockM'),open=()=>{if(L.isConnected)L.remove();};
  const local=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)||location.protocol==='file:';
  const locked=()=>{if(!L.isConnected)return;M.innerHTML='<b>Safe Bets is in private beta.</b><br>Log in to your beta account to use the app. Accounts are by invite only, for people 21 and over.<br><br><a href="'+BETA_URL+'" style="display:inline-block;background:#00d3f2;color:#02121a;font-weight:700;border-radius:10px;padding:12px 18px;text-decoration:none">Log in at Safe Bets Beta</a>';};
+ // the web version (not claude.ai): a personal access code from the owner opens it, once per browser (tiers.js checks the signature)
+ const web=()=>{const T0=Date.now(),wait=()=>{const T=window.__tiers,st=T&&T.state;if(!st||st.cfg==='loading'||!st.checked){if(Date.now()-T0<20000)return setTimeout(wait,200);M.textContent='The app could not load. Reload the page.';return;}
+   if(!T.enforced()){M.innerHTML='<b>Safe Bets is in private beta.</b><br>The web version opens with a personal access code, and codes aren\'t switched on yet. Check back soon.';return;}
+   if(st.owner||(st.tier&&st.tier!=='free'))return open();
+   M.innerHTML='<b>Safe Bets is in private beta.</b><br>Enter the personal access code the owner sent you. It works in one browser. 21+ only.<form id="betaCodeF" style="margin-top:14px;display:flex;flex-direction:column;gap:10px"><label for="betaCode" style="font-weight:600">Access code</label><textarea id="betaCode" rows="3" required autocomplete="off" spellcheck="false" style="font:15px ui-monospace,monospace;background:#060d1c;color:#e8eef8;border:1px solid #1c2840;border-radius:10px;padding:10px"></textarea><button style="min-height:44px;border:0;border-radius:10px;background:#00d3f2;color:#02121a;font-weight:700;font-size:16px">Unlock</button><p id="betaCodeE" role="alert" style="color:#ff6b6b;font-weight:600;margin:0"></p></form>'+(st.why?'<p style="color:#ffc35a">'+st.why.replace(/[<>&]/g,'')+'</p>':'');
+   document.getElementById('betaCodeF').addEventListener('submit',async e=>{e.preventDefault();const v=document.getElementById('betaCode').value,E=document.getElementById('betaCodeE');E.textContent='Checking…';
+     const r=await T.checkCode(v);if(!r.ok){E.textContent=r.why;return;}T.saveCode(v);await T.refreshState();open();if(window.SB&&SB.render)SB.render();});};wait();};
  if(local)open();
- else if(!window.claude||typeof window.claude.use!=='function')locked();
+ else if(!window.claude||typeof window.claude.use!=='function')web();
  else (async()=>{const get=n=>Promise.resolve().then(()=>window.claude.use(n)).catch(()=>null);
    const [emb,user]=await Promise.all([get('embed'),get('user')]);
    const ok=i=>!!i&&i.beta===1;

@@ -612,6 +612,24 @@ h2{font:700 19px/1.2 'Rubik',sans-serif!important;letter-spacing:-.01em}
 </style>
 </head>
 <body>
+<!-- private beta (owner, 2026-12-19): on claude.ai the app opens only for the owner, or inside the Safe Bets Beta page after a
+     tester has logged in there (it embeds this app with input {beta: 1}). Anyone else sees this lock. Local copies (tests) skip it. -->
+<div id="betaLock" role="dialog" aria-modal="true" aria-labelledby="betaLockT" style="position:fixed;inset:0;z-index:99999;background:#030712;color:#e8eef8;display:flex;align-items:center;justify-content:center;padding:24px;font:16px/1.55 Inter,system-ui,sans-serif;text-align:center">
+<div style="max-width:440px"><div style="font:700 26px Rubik,Inter,sans-serif;margin-bottom:10px" id="betaLockT">Safe <span style="color:#00d3f2">Bets</span></div>
+<p id="betaLockM">Checking your access…</p></div></div>
+<script>
+{const BETA_URL='https://claude.ai/artifact/RBKQe8F8NKUzgwYmG91Sqe',L=document.getElementById('betaLock'),M=document.getElementById('betaLockM'),open=()=>{if(L.isConnected)L.remove();};
+ const local=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)||location.protocol==='file:';
+ const locked=()=>{if(!L.isConnected)return;M.innerHTML='<b>Safe Bets is in private beta.</b><br>Log in to your beta account to use the app. Accounts are by invite only, for people 21 and over.<br><br><a href="'+BETA_URL+'" style="display:inline-block;background:#00d3f2;color:#02121a;font-weight:700;border-radius:10px;padding:12px 18px;text-decoration:none">Log in at Safe Bets Beta</a>';};
+ if(local)open();
+ else if(!window.claude||typeof window.claude.use!=='function')locked();
+ else (async()=>{const get=n=>Promise.resolve().then(()=>window.claude.use(n)).catch(()=>null);
+   const [emb,user]=await Promise.all([get('embed'),get('user')]);
+   const ok=i=>!!i&&i.beta===1;
+   try{if(emb&&typeof emb.onInput==='function')emb.onInput(i=>{if(ok(i))open();});if(emb&&typeof emb.input==='function'&&ok(emb.input()))return open();}catch(e){}
+   try{if(user&&await user.isOwner())return open();}catch(e){}
+   locked();})();}
+</script>
 <div class="toast" id="toast"></div>
 <header>
   <div class="top">

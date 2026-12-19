@@ -57,7 +57,9 @@ await until(A, /beta terms/);
 check('new visitors see the 21+ beta terms first', /21 or older/.test(await txt(A)) && /nothing is guaranteed/.test(await txt(A)));
 await A.fill('#dob', '2008-01-01'); for (const id of ['t21', 'tbeta', 'town', 'tdata']) await A.check('#' + id); await A.click('#gate button');
 check('under 21 is turned away', await until(A, /21\+ only/));
-await A.reload(); await until(A, /beta terms/);
+await A.reload(); await A.waitForTimeout(400);
+check('the under-21 refusal sticks after a reload', /21\+ only/.test(await txt(A)) && !(await A.$('#dob')));
+await A.evaluate(() => localStorage.removeItem('sbbeta.u21')); await A.reload(); await until(A, /beta terms/);
 await A.fill('#dob', '1990-05-05'); for (const id of ['t21', 'tbeta', 'town', 'tdata']) await A.check('#' + id); await A.click('#gate button');
 check('21+ with every box ticked reaches account creation', await until(A, /Create your account/));
 await A.fill('#nm', 'Ace'); await A.fill('#ph', '(555) 555-0101'); await A.fill('#inv', 'ZZZZ-ZZZZ'); await A.click('#signup button');
@@ -76,7 +78,7 @@ check('A\'s page unlocks the code box once the code is made', await until(A, /ha
 await A.fill('#vcode', vcA === '000000' ? '111111' : '000000'); await A.click('#verify button');
 check('a wrong text code is refused', await until(A, /doesn't match/));
 await A.fill('#vcode', vcA); await A.click('#verify button');
-check('the right code lets A into the beta group', await until(A, /Everyone in the beta/));
+check('the right code lets A in, on the Safe Bets app tab', await until(A, /logged in to the beta/)); await A.click('[data-tab=group]');
 await A.fill('#sayt', 'Hi everyone <b>bold?</b>'); await A.click('#say button');
 check('A\'s message shows in the group, as text (no markup)', await until(A, /Hi everyone <b>bold\?<\/b>/) && !(await A.$('.m .t b')));
 await A.click('[data-tab=mine]'); await A.fill('#blegs', 'Celtics moneyline\nTatum over 26.5 points'); await A.fill('#bodds', '+250'); await A.fill('#bstake', '2'); await A.click('#addbet button');
@@ -94,12 +96,18 @@ check('B signs up with a fresh code and phone', await until(B, /owner will text/
 check('B can\'t see the group before the text code', !/Everyone in the beta/.test(await txt(B)));
 await O.reload(); await until(O, /Bee/); await O.click('[data-mkvc="userB"]'); await until(O, /Text this code to Bee/);
 const vcB = (await O.textContent('[role=status] .code')).trim();
-await until(B, /has texted a code/); await B.fill('#vcode', vcB); await B.click('#verify button'); await until(B, /Everyone in the beta/);
+await until(B, /has texted a code/); await B.fill('#vcode', vcB.slice(0, 3) + ' ' + vcB.slice(3)); await B.click('#verify button'); await until(B, /logged in to the beta/);
+check('a code pasted with a space works, and B lands on the Safe Bets app tab', /logged in to the beta/.test(await txt(B)));
+await B.click('[data-tab=group]'); await until(B, /Everyone in the beta/);
 check('B sees A\'s message in the group', /Hi everyone/.test(await txt(B)));
 await B.click('[data-tab=bets]'); await until(B, /Tatum over 26.5/);
 await B.click('[data-copy^="userA|"]');
 check('B copies A\'s bet into My bets', await until(B, /Copied to My bets/) && await until(B, /copied from Ace/));
-await A.click('[data-tab=mine]'); await A.click('[data-settle][data-s=won]');
+await A.click('[data-tab=mine]');
+// typing survives a live update: a minus sign in Odds stays while a chat message arrives
+await B.click('[data-tab=group]'); await A.click('#bodds'); await A.keyboard.type('-'); await B.fill('#sayt', 'live update'); await B.click('#say button'); await A.waitForTimeout(600); await A.keyboard.type('110');
+check('a half-typed "-" in Odds survives a live update (saves -110)', await A.$eval('#bodds', x => x.value) === '-110', await A.$eval('#bodds', x => x.value));
+await A.fill('#bodds', ''); await A.click('[data-settle][data-s=won]');
 await B.click('[data-tab=board]'); await until(B, /\+5\.00u/);
 check('the leaderboard shows A +5.00u (2u at +250 won) and 1 copy', /Ace/.test(await txt(B)) && /\+5\.00u/.test(await txt(B)), (await txt(B)).slice(0, 300));
 check('the owner tab stays hidden from testers', !(await B.$('[data-tab=owner]')) && !(await A.$('[data-tab=owner]')));
@@ -116,7 +124,7 @@ check('an 11th person sees the beta is full and can\'t submit', await until(C, /
 // the owner removes A: the seat frees, A's invite can't be reused
 await O.click('[data-rm="userA"]'); await O.click('[data-rm="userA"]'); await until(O, /9 of 10 seats taken/);
 check('removing an account frees its seat', /9 of 10 seats taken/.test(await txt(O)));
-await C.reload(); await until(C, /beta terms/); await C.fill('#dob', '1980-01-01'); for (const id of ['t21', 'tbeta', 'town', 'tdata']) await C.check('#' + id); await C.click('#gate button'); await until(C, /Create your account/);
+await C.reload(); check('after a reload the terms step is remembered in this tab', await until(C, /Create your account/));
 await C.fill('#nm', 'Cee'); await C.fill('#ph', '5555550103'); await C.fill('#inv', codes[0]); await C.click('#signup button');
 check('a removed account\'s invite code stays used up', await until(C, /doesn't work/));
 check('no page errors', !errors.length, errors.join(' | '));

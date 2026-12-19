@@ -1,6 +1,6 @@
 {"v":1,
  "note":"Plans and access (tiers.js). publicKey: the owner's signing key's public half (Owner tools on the Plans page, or tools/license.mjs keygen); while it is null, plans are off and every screen is open. links: Stripe payment links per plan and period. revoked: ids of cancelled unlock codes.",
- "publicKey":null,
+ "publicKey":{"kty":"EC","crv":"P-256","x":"PXmJziPTrX9bg04ONy5yQBgS3g0awqhJBhF03eKTf1w","y":"N7vfIqaFv4wEp05w_y4ScHjcf44jiX3_LN3tkrS3cmI"},
  "enforceLocal":false,
  "webOnly":true,
  "revoked":[],

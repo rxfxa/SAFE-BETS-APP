@@ -2087,6 +2087,7 @@
     tools_unavailable: 'This view can\'t run the app\'s tools for Claude, so this is the app\'s own read. Ask again for a Claude answer built on these numbers.',
     bug: 'Claude couldn\'t take this question, so this is the app\'s own read of the numbers.',
     engine: 'Built by the app\'s own engine (no AI needed). Ask about any leg for a breakdown.',
+    quick: 'Quick answer from the app\'s own numbers (no AI used). Ask "why" or "break it down" for a Claude answer.',
   };
   async function runLocal(a, q) {
     // season.json (2 MB) only for questions that need box scores: building parlays runs on the feed alone
@@ -2266,7 +2267,7 @@
   }
 
   // ---------------------------------------------------------------- Claude (the `sample` capability)
-  const ST = { msgs: [], busy: false, ctl: null, draft: '', ai: 'checking', toolsOk: true, maxTools: 0, offWhy: '', seq: 0, live: '', gen: 0 };
+  const QK = 'fm2.ask.quick', ST = { quick: (() => { try { return localStorage.getItem(QK) !== '0'; } catch (e) { return true; } })(), msgs: [], busy: false, ctl: null, draft: '', ai: 'checking', toolsOk: true, maxTools: 0, offWhy: '', seq: 0, live: '', gen: 0 };
   let sampleFn = null, aiInit = null;
   function initAI() {
     if (aiInit) return aiInit;
@@ -2319,7 +2320,7 @@
       '- Pass a price or line only when the viewer typed it (or a tool returned that line); the app ignores any other and says so in "ignored".',
       '- Call samples under 10 games small.',
       '- Each tool call adds a card under your answer (charts, game logs, legs with ✓ / ✗, buttons). Point to the cards instead of repeating every number.',
-      '- Keep it short, under about 170 words: the answer first, then 2-5 short bullets with the key numbers. Plain text with **bold** and "- " bullets only: no tables, headings or links.',
+      '- Keep it short, under about 120 words, and call as few tools as the question needs (usually one): the answer first, then 2-5 short bullets with the key numbers. Plain text with **bold** and "- " bullets only: no tables, headings or links.',
     ].join('\n');
   }
   const CARD_LBL = { pstat: c => `${c.n} season stats`, prev: c => `review of ${c.n} on ${c.d}${c.line != null ? ` (${SF[c.st] || c.st} vs ${c.line})` : ''}`, prv: c => (c.src === 'picks' ? `parlay review: the app's ${c.id} pick of ${c.day}` : c.src === 'saved' ? 'parlay review: a saved parlay' : `parlay review: ${(c.legs || []).length} typed legs`),
@@ -2328,21 +2329,22 @@
   const cardsLine = m => ((m.cards || []).length ? `\n[Cards shown: ${m.cards.map(c => (c.t === 'prop' ? `${c.name} ${c.mk}` : c.t === 'game' ? `game ${c.label}` : c.t === 'ss' ? `start/sit ${(c.names || []).join(' vs ')}` : CARD_LBL[c.t] ? CARD_LBL[c.t](c) : c.title || c.t)).join('; ')}]` : '');
   function historyTurns(a) {
     const i = ST.msgs.indexOf(a), prev = ST.msgs.slice(0, Math.max(0, i - 1));
-    return prev.filter(m => !m.busy && ((m.text || '').trim() || (m.cards || []).length)).slice(-10)
-      .map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.role === 'assistant' ? String(m.text || '(cards only)').slice(0, 1500) + cardsLine(m).slice(0, 2500) : String(m.text || '').slice(0, 1500) }));
+    return prev.filter(m => !m.busy && ((m.text || '').trim() || (m.cards || []).length)).slice(-6)  // a short history keeps each call small
+      .map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.role === 'assistant' ? String(m.text || '(cards only)').slice(0, 700) + cardsLine(m).slice(0, 2500) : String(m.text || '').slice(0, 600) }));
   }
   // one sample call per answer, with the AbortController made for this answer (answer() creates it); tools mean no cache option
   async function aiAnswer(a, q, ctl) {
     const input = [{ role: 'user', content: rules(ST.toolsOk ? toolNames() : null) }, ...historyTurns(a), { role: 'user', content: q }];
     const onText = ({ text }) => { if (ctl.signal.aborted) return; a.text = text; paintMsg(a); };
     let opts;
-    if (ST.toolsOk) opts = { signal: ctl.signal, tools: toolsFor(a, q, ctl.signal), onText };
+    const LOW = { modelTier: 'default', effort: 'low' };  // short thinking: quicker answers, less usage
+    if (ST.toolsOk) opts = { ...LOW, signal: ctl.signal, tools: toolsFor(a, q, ctl.signal), onText };
     else {  // this view can't run page tools: gather the numbers here and send them with the question
       const loc = await runLocal(a, q);
       if (ctl.signal.aborted) { a.note = 'Stopped.'; return; }
       a.step = 'Writing the answer';
-      input[input.length - 1] = { role: 'user', content: `${q}\n\nThe app's numbers for this question (from its own model; the cards under your answer show them):\n${JSON.stringify(loc.data || { note: loc.text }).slice(0, 6000)}` };
-      opts = { signal: ctl.signal, cache: false, onText };
+      input[input.length - 1] = { role: 'user', content: `${q}\n\nThe app's numbers for this question (from its own model; the cards under your answer show them):\n${JSON.stringify(loc.data || { note: loc.text }).slice(0, 4000)}` };
+      opts = { ...LOW, signal: ctl.signal, cache: false, onText };
     }
     try {
       const r = await sampleFn(input, opts);
@@ -2396,6 +2398,11 @@
     return [...new Set(String(q).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’`]/g, '').split(/[^a-z0-9]+/).filter(Boolean))]
       .filter(w => !ENGINE_W.has(w) && !READ_X.has(w) && !gw.has(w) && !/^\d+(st|nd|rd|th|legs?|legger)?$/.test(w));
   };
+  // plain lookups (a player's stats, a prop's chance, a game, a team, leaders, top props, the track record, start / sit) are
+  // answered from the app's own numbers with no AI call, to keep usage low (owner, 2026-12-19: about 10 people will use it).
+  // A question asking why / how / should / a breakdown still goes to Claude.
+  const QUICK_K = new Set(['pstats', 'leaders', 'track', 'team', 'prop', 'game', 'top', 'startsit', 'price']);
+  const THINK_RX = /\b(why|how come|explain|should|would you|think|worth|advice|recommend|better|compare|break ?(it )?down|analy[sz]|opinion|what happened|went wrong|go wrong|reason|help me)\b/;
   async function answer(a, q, fresh) {
     const gen = ST.gen, ctl = new AbortController();  // a new controller for every answer: Stop works from the first moment
     if (!SEASON && SEASON_DONE) seasonP = null;  // season.json failed earlier: one new try for this question, shared by its tools
@@ -2404,10 +2411,11 @@
     try {
       // a plain "build me parlays" needs no AI: the app's engine picks and prices the legs, so it answers at once with no AI
       // usage. Anything else about parlays (a named player or game, "my", why / how / which, conditions) still goes to Claude.
-      const I0 = parseIntent(q), engineOnly = I0.kind === 'parlay' && I0.build && !I0.named && !I0.game && !I0.noGame && !I0.price && !(I0.mixed || []).length && engineReads(q);
-      if (ST.ai === 'checking' && !engineOnly) { initAI(); await Promise.race([aiInit, wait(10000), new Promise(r => ctl.signal.addEventListener('abort', r, { once: true }))]); }
+      const I0 = parseIntent(q), quick = ST.quick && QUICK_K.has(I0.kind) && !I0.amb && !THINK_RX.test(String(q).toLowerCase()), engineOnly = I0.kind === 'parlay' && I0.build && !I0.named && !I0.game && !I0.noGame && !I0.price && !(I0.mixed || []).length && engineReads(q);
+      if (ST.ai === 'checking' && !engineOnly && !quick) { initAI(); await Promise.race([aiInit, wait(10000), new Promise(r => ctl.signal.addEventListener('abort', r, { once: true }))]); }
       if (ctl.signal.aborted) a.note = 'Stopped.';
       else if (engineOnly) await offlineAnswer(a, q, 'engine');
+      else if (quick) await offlineAnswer(a, q, 'quick');
       else if (ST.ai === 'ready' && sampleFn) await aiAnswer(a, q, ctl);
       else await offlineAnswer(a, q, ST.ai === 'checking' ? 'checking' : 'off');
     } catch (e) { console.error(e); if (!a.text) a.err = 'Something went wrong building this answer.'; }
@@ -2772,7 +2780,7 @@
   <button type="button" class="ask-scan" data-ask-scan aria-label="Scan a slip (opens Slip Check)" title="Scan a slip">${ICON.cam}<span>Scan a slip</span></button>
   <textarea class="ask-input" rows="1" maxlength="600" placeholder="Ask Safe Bets anything" aria-label="Ask Safe Bets anything" enterkeyhint="send">${esc(ST.draft)}</textarea>
   ${ST.busy ? `<button type="button" class="ask-send ask-stop" data-ask-stop aria-label="Stop">${ICON.stop}</button>` : `<button type="submit" class="ask-send" aria-label="Send">${ICON.send}</button>`}
-</form><p class="ask-foot">${esc(footText())}</p></div>`;
+</form><p class="ask-foot">${esc(footText())}</p><label class="ask-quick"><input type="checkbox" data-ask-quick${ST.quick ? ' checked' : ''}> Quick answers: plain lookups use the app's own numbers, no AI (saves usage)</label></div>`;
   }
   function statusHTML(a) {
     if (!a.busy) return '';
@@ -2852,6 +2860,7 @@
     const form = root.querySelector('.ask-compose'), ta = root.querySelector('.ask-input');
     form.addEventListener('submit', e => { e.preventDefault(); if (!ST.busy) ask(ta.value); });
     ta.addEventListener('input', () => { ST.draft = ta.value; grow(ta); });
+    const qb = root.querySelector('[data-ask-quick]'); if (qb) qb.addEventListener('change', () => { ST.quick = qb.checked; try { localStorage.setItem(QK, ST.quick ? '1' : '0'); } catch (e) {} });
     ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!ST.busy) ask(ta.value); } });
     root.addEventListener('click', e => {
       const t = e.target.closest('[data-ask-q],[data-ask-scan],[data-ask-stop],[data-ask-new],[data-ask-slip],[data-ask-an],[data-ask-fu],[data-ask-retry],[data-ask-open]'); if (!t) return;
@@ -2923,6 +2932,7 @@ body:has(#slipbar.on) .ask-dock{bottom:76px}
 .ask-scan:hover{color:#fff;border-color:rgba(var(--acc-rgb),.5)}
 .ask-scan span{display:none}
 @media(min-width:600px){.ask-scan span{display:inline}}
+.ask-quick{display:flex;gap:6px;align-items:center;justify-content:center;margin-top:4px;font:400 11.5px/1.4 var(--fui);color:#ffffff8c;cursor:pointer}.ask-quick input{accent-color:var(--acc,#00d3f2)}
 .ask-foot{margin-top:7px;text-align:center;font:400 11.5px/1.4 var(--fui);color:#ffffff6b}
 .ask-top{display:flex;align-items:center;gap:10px;max-width:780px;width:100%;margin:0 auto}
 .ask-top .ui-kick{flex:1}

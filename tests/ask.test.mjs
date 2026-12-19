@@ -86,7 +86,7 @@ const noHScroll = page => page.evaluate(() => document.documentElement.scrollWid
   check('4 factors: Matchup, Trends, Game script, Usage, each with a why', JSON.stringify(P.factors) === '["Matchup","Trends","Game script","Usage"]' && P.factorWhy.every(w => w.length > 20), JSON.stringify(P.factors));
   check('Trends says the sample is small', /small sample/.test(P.factorWhy[1] || ''), P.factorWhy[1]);
   check('fair odds and model chance on the card; buttons + Slip, Analyze, Ask a follow-up', /^[+-]\d+$/.test(P.tiles['Fair odds'] || '') && /%$/.test(P.tiles['Model chance'] || '') && JSON.stringify(P.btns) === '["+ Slip","Analyze","Ask a follow-up"]', JSON.stringify([P.tiles, P.btns]));
-  check('offline: a templated sentence with the chance, and a quiet note', /Tyrese Maxey/.test(A.text) && /model chance/.test(A.text) && /AI answers aren't available in this view/.test(A.note), A.text.slice(0, 120));
+  check('offline: a templated sentence with the chance, and a quiet note', /Tyrese Maxey/.test(A.text) && /model chance/.test(A.text) && /AI answers aren't available in this view|Quick answer from the app's own numbers/.test(A.note), A.text.slice(0, 120));
 
   // the same bet at the viewer's price -> an edge read
   await askQ(page, 'Is Tyrese Maxey over 24.5 points at -110 a good bet?');
@@ -220,7 +220,7 @@ const noHScroll = page => page.evaluate(() => document.documentElement.scrollWid
     localStorage.removeItem('fm2.chat');
     window.__calls = []; window.__mock = 'ok';
     const fakeSample = async (input, options) => {
-      window.__calls.push({ input, tools: (options.tools || []).map(t => t.name), signal: options.signal instanceof AbortSignal, cache: options.cache });
+      window.__calls.push({ input, tools: (options.tools || []).map(t => t.name), signal: options.signal instanceof AbortSignal, cache: options.cache, effort: options.effort });
       const mode = window.__mock;
       if (mode === 'not_granted') throw { code: 'not_granted', message: 'declined' };
       if (mode === 'rate_limited') throw { code: 'rate_limited', message: 'slow down' };
@@ -252,6 +252,7 @@ const noHScroll = page => page.evaluate(() => document.documentElement.scrollWid
   });
   await page.reload(); await page.waitForFunction(() => window.SB && SB.firstRender && document.querySelector('.ask-chip'));
   await page.waitForFunction(() => __ask.state.ai === 'ready');
+  await page.evaluate(() => { __ask.state.quick = false; });  // these checks are about Claude's answers
   check('with Claude available the footer says so', /Claude answers from the app's numbers/.test(await page.textContent('.ask-foot')));
   await page.fill('.ask-input', 'Is Tyrese Maxey over 24.5 points a good bet?'); await page.click('.ask-send');
   await page.waitForFunction(() => window.__streamed >= 1);
@@ -331,6 +332,14 @@ const noHScroll = page => page.evaluate(() => document.documentElement.scrollWid
   await askQ(page, 'Best props tonight?');
   const MA = await page.evaluate(() => window.__calls[window.__calls.length - 1].input[0].content.split('\n').find(l => /^- Pick the tool:/.test(l)) || '');
   check('with every tool sent, "Pick the tool" names the breakdown tools and adds no limit note', ['player_stats', 'review_player', 'review_parlay', 'team_report', 'leaders', 'track_record', 'start_sit'].every(t => MA.includes(t)) && !/allows only/.test(MA), MA);
+
+  // low usage (2026-12-19): a plain lookup is answered from the app's numbers with no Claude call; "why" still asks Claude
+  { await page.evaluate(() => { __ask.state.quick = true; }); const n0 = await page.evaluate(() => window.__calls.length); await askQ(page, 'Tyrese Maxey over 24.5 points');
+    const Q = await page.evaluate(n => ({ calls: window.__calls.length - n, note: (document.querySelector('.ask-a:last-child .ask-note') || {}).textContent || '', kinds: ['Maxey points?', 'Tyrese Maxey over 24.5 points'].map(q => __ask.parseIntent ? __ask.parseIntent(q).kind : '?') }), n0);
+    check('a plain lookup makes no Claude call and says so', Q.calls === 0 && /Quick answer/.test(Q.note), JSON.stringify(Q));
+    await askQ(page, 'Why is Tyrese Maxey over 24.5 points a good bet?');
+    check('a "why" question still goes to Claude, at low effort', await page.evaluate(n => window.__calls.length === n + 1 && window.__calls[n].effort === 'low', n0));
+    await page.evaluate(() => { __ask.state.quick = false; }); }
 
   // every other error code
   const errCase = async (mode, q) => { await page.evaluate(m => { window.__mock = m; }, mode); await askQ(page, q); return page.evaluate(() => { const a = document.querySelector('.ask-a:last-child'); return { text: a.querySelector('.ask-text').textContent, err: (a.querySelector('.ask-err') || {}).textContent || '', note: (a.querySelector('.ask-note') || {}).textContent || '', card: !!a.querySelector('.ask-pc'), retry: !!a.querySelector('[data-ask-retry]'), box: document.querySelector('.ask-input').value, ai: __ask.state.ai, toolsOk: __ask.state.toolsOk }; }); };

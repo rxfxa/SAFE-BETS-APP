@@ -114,6 +114,17 @@
     return { code: `SB1-${pay}.${b64e(sig)}`, id, t: tier, e };
   }
 
+  // one tap hands the code to the owner's own Messages / Mail app (no server, no accounts): they press Send there
+  const WEB_URL = 'https://rxfxa.github.io/SAFE-BETS-APP/';
+  function sendCode(how) {
+    const to = (($('pwTo') || {}).value || '').trim(), msg = (($('pwOutMsg') || {}).value || '');
+    const digits = to.replace(/[^\d+]/g, ''), isMail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to);
+    let url;
+    if (how === 'mail') { if (to && !isMail) { UI.own.msg = 'That email address looks wrong.'; return rerender(); } url = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent('Your Safe Bets access code')}&body=${encodeURIComponent(msg)}`; }
+    else { if (to && digits.replace(/\D/g, '').length < 10) { UI.own.msg = 'Enter their full mobile number.'; return rerender(); } url = `sms:${digits}${/iPhone|iPad|Mac/.test(navigator.userAgent) ? '&' : '?'}body=${encodeURIComponent(msg)}`; }
+    const a = document.createElement('a'); a.href = url; a.target = '_top'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+  }
+
   // ---------- config ----------
   function loadCfg() {
     return fetch('plans.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null).then(async d => {
@@ -317,7 +328,10 @@ textarea.pw-in{min-height:96px;padding:10px 14px;resize:vertical;font-size:12.5p
         <input class="pw-in" id="pwLabel" placeholder="Who it's for (kept on this browser only)" autocomplete="off">
         <div><button type="button" class="ui-cta sm" data-pw-own="issue">Make code</button></div>
         ${out ? `<label class="ui-lbl">Code<textarea class="pw-in" readonly id="pwOut">${esc(out.code)}</textarea></label>
-          <label class="ui-lbl">Message to send<textarea class="pw-in" readonly id="pwOutMsg">${esc(`Your Safe Bets ${planOf(RANK[out.t]).name} unlock code:\n${out.code}\n\nOpen the app, go to Plans, paste it under "Have an unlock code?" and press Unlock. ${out.e ? 'Good until ' + new Date(out.e * 1000).toLocaleDateString() + '.' : 'It does not expire.'}`)}</textarea></label>
+          <label class="ui-lbl">Message to send<textarea class="pw-in" readonly id="pwOutMsg">${esc(`Your Safe Bets ${planOf(RANK[out.t]).name} unlock code:\n${out.code}\n\nOpen ${WEB_URL} , paste the code in the box and press Unlock. It works in one browser. ${out.e ? 'Good until ' + new Date(out.e * 1000).toLocaleDateString() + '.' : 'It does not expire.'} 21+ only.`)}</textarea></label>
+          <label class="ui-lbl">Their mobile number or email<input class="pw-in" id="pwTo" placeholder="(555) 555-0134 or name@example.com" autocomplete="off" inputmode="email"></label>
+          <div class="ui-row"><button type="button" class="ui-cta sm" data-pw-send="sms">Text it</button><button type="button" class="ui-cta sm" data-pw-send="mail">Email it</button></div>
+          <p class="ui-muted">Opens your own Messages or Mail with everything filled in: press Send there. If nothing opens, use Copy message.</p>
           <div class="ui-row"><button type="button" class="ui-ghost sm" data-pw-copy="pwOut">Copy code</button><button type="button" class="ui-ghost sm" data-pw-copy="pwOutMsg">Copy message</button></div>` : ''}
         <p class="pw-msg" role="status">${esc(UI.own.msg || '')}</p></div>
       <div class="blk"><div class="ui-lbl">Codes made on this browser (${issued.length})</div>
@@ -361,6 +375,7 @@ textarea.pw-in{min-height:96px;padding:10px 14px;resize:vertical;font-size:12.5p
     }
     if (t.closest('[data-pw-forget]')) { LS.del('code'); await refreshState(); UI.msg = 'Your code was removed from this browser.'; UI.msgOk = true; SB.render(); paintChrome(); announce(); return; }
     const cp = t.closest('[data-pw-copy]'); if (cp) { copyEl(cp.dataset.pwCopy); return; }
+    const snd = t.closest('[data-pw-send]'); if (snd) { sendCode(snd.dataset.pwSend); return; }
     const own = t.closest('[data-pw-own]'); if (!own) return; const act = own.dataset.pwOwn; UI.own.open = true;
     try {
       if (act === 'gen') {

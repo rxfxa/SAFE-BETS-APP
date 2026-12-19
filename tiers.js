@@ -66,6 +66,10 @@
   const money = x => '$' + Number(x).toFixed(2);
 
   // ---------- codes ----------
+  // each code is bound to one email (owner, 2026-12-19: "one code and one email"): the code carries a hash of it, never the address
+  const normEm = e => String(e || '').trim().toLowerCase();
+  const emHash = async e => { const h = new Uint8Array(await subtle().digest('SHA-256', new TextEncoder().encode('sb-email-v1:' + normEm(e)))); return [...h.slice(0, 8)].map(x => x.toString(16).padStart(2, '0')).join(''); };
+  const okEm = e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(normEm(e));
   const b64e = u8 => { let s = ''; for (const c of u8) s += String.fromCharCode(c); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
   const b64d = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
   const subtle = () => (window.crypto && crypto.subtle) || null;
@@ -74,7 +78,7 @@
     KEY = await subtle().importKey('jwk', { kty: 'EC', crv: 'P-256', x: j.x, y: j.y, ext: true }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']); KEYJ = k; return KEY;
   }
   // -> {ok, tier, exp, id, why}
-  async function checkCode(code) {
+  async function checkCode(code, email) {
     const m = /^SB1-([A-Za-z0-9_-]{8,400})\.([A-Za-z0-9_-]{40,120})$/.exec(String(code || '').replace(/\s+/g, ''));
     if (!m) return { ok: false, why: "That doesn't look like a Safe Bets unlock code (they start with SB1-)." };
     if (!subtle()) return { ok: false, why: "This browser can't check codes (no Web Crypto). Try a current Chrome, Safari or Firefox." };
@@ -85,7 +89,10 @@
     if (!p || p.v !== 1 || !RANK[p.t] || typeof p.i !== 'string') return { ok: false, why: 'This code is from a newer version of the app. Reload the page.' };
     if (((CFG && CFG.revoked) || []).includes(p.i)) return { ok: false, tier: p.t, id: p.i, why: 'This code has been cancelled. Ask the app owner for a new one.' };
     if (p.e && p.e * 1000 < nowMs()) return { ok: false, tier: p.t, id: p.i, exp: p.e, why: `This code expired on ${new Date(p.e * 1000).toLocaleDateString()}. Renew your plan for a new code.` };
-    return { ok: true, tier: p.t, exp: p.e || 0, id: p.i };
+    if (p.m) { const em = email != null ? email : LS.get('email', '');
+      if (!okEm(em)) return { ok: false, needEmail: true, tier: p.t, id: p.i, why: 'This code works with one email. Enter the email address it was sent to.' };
+      if (await emHash(em) !== p.m) return { ok: false, needEmail: true, tier: p.t, id: p.i, why: "That email doesn't match this code. Use the email address the code was sent to." }; }
+    return { ok: true, tier: p.t, exp: p.e || 0, id: p.i, email: !!p.m };
   }
   async function refreshState() {
     ST = { tier: 'free', exp: 0, id: null, why: '', checked: false }; OWNER = false;
@@ -105,13 +112,14 @@
       return await subtle().verify({ name: 'ECDSA', hash: 'SHA-256' }, await verifyKey(), sig, msg);
     } catch (e) { return false; }
   }
-  async function issue(privJwk, tier, days) {
+  async function issue(privJwk, tier, days, email) {
     const k = await subtle().importKey('jwk', privJwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
     const id = b64e(crypto.getRandomValues(new Uint8Array(6)));
     const e = days > 0 ? Math.floor(Date.now() / 1000 + days * 86400) : 0;
-    const pay = b64e(new TextEncoder().encode(JSON.stringify({ v: 1, t: tier, e, i: id })));
+    const P = { v: 1, t: tier, e, i: id }; if (email) P.m = await emHash(email);
+    const pay = b64e(new TextEncoder().encode(JSON.stringify(P)));
     const sig = new Uint8Array(await subtle().sign({ name: 'ECDSA', hash: 'SHA-256' }, k, new TextEncoder().encode(pay)));
-    return { code: `SB1-${pay}.${b64e(sig)}`, id, t: tier, e };
+    return { code: `SB1-${pay}.${b64e(sig)}`, id, t: tier, e, email: email ? normEm(email) : '' };
   }
 
   // one tap hands the code to the owner's own Messages / Mail app (no server, no accounts): they press Send there
@@ -299,7 +307,7 @@ textarea.pw-in{min-height:96px;padding:10px 14px;resize:vertical;font-size:12.5p
       <div class="pw-plans">${cards}</div>
       <p class="ui-note">${esc(after)}${contact ? ' Questions: ' + esc(contact) + '.' : ''} Payments are handled by Stripe; this page never sees your card.</p>
       <div class="ui-card" id="pwCodeBox"><div class="ui-lbl">Have an unlock code?</div>
-        <div class="ui-row" style="margin-top:8px;flex-wrap:nowrap"><input class="pw-in" id="pwCode" placeholder="SB1-…" autocomplete="off" spellcheck="false" aria-label="Unlock code"><button type="button" class="ui-cta sm" data-pw-unlock>Unlock</button></div>
+        <div class="ui-row" style="margin-top:8px;flex-wrap:nowrap"><input class="pw-in" id="pwEm" type="email" placeholder="Your email" autocomplete="email" aria-label="Your email" style="max-width:220px"><input class="pw-in" id="pwCode" placeholder="SB1-…" autocomplete="off" spellcheck="false" aria-label="Unlock code"><button type="button" class="ui-cta sm" data-pw-unlock>Unlock</button></div>
         <p class="pw-msg ${UI.msgOk ? 'good' : 'bad'}" id="pwMsg" role="status" aria-live="polite" tabindex="-1">${esc(UI.msg)}</p></div>
       <h2>What each plan opens</h2><div class="pw-tbl">${tbl}</div>
       <p class="ui-note">A code opens its plan on the browser you enter it in; renewals come with a new code. This app runs in your browser, so the lock keeps out casual visitors rather than determined ones. Bets are placed at your own sportsbook; 21+.</p>
@@ -326,10 +334,11 @@ textarea.pw-in{min-height:96px;padding:10px 14px;resize:vertical;font-size:12.5p
         <div class="pw-grid2">${U.select({ label: 'Plan', value: UI.own.t || 'mid', options: [['low', 'Fantasy (Low)'], ['mid', 'Betting + Fantasy (Mid)'], ['high', 'Everything (High)']], name: 'pwt' })}
           ${U.select({ label: 'Lasts', value: String(UI.own.d || 34), options: [['34', '1 month (+3 days grace)'], ['369', '1 year (+3 days grace)'], ['7', '7-day trial'], ['0', 'Never expires']], name: 'pwd' })}</div>
         <input class="pw-in" id="pwLabel" placeholder="Who it's for (kept on this browser only)" autocomplete="off">
+        <label class="ui-lbl">Their email (the code works only with it)<input class="pw-in" id="pwEmail" type="email" placeholder="name@example.com" autocomplete="off" inputmode="email"></label>
         <div><button type="button" class="ui-cta sm" data-pw-own="issue">Make code</button></div>
         ${out ? `<label class="ui-lbl">Code<textarea class="pw-in" readonly id="pwOut">${esc(out.code)}</textarea></label>
-          <label class="ui-lbl">Message to send<textarea class="pw-in" readonly id="pwOutMsg">${esc(`Your Safe Bets ${planOf(RANK[out.t]).name} unlock code:\n${out.code}\n\nOpen ${WEB_URL} , paste the code in the box and press Unlock. It works in one browser. ${out.e ? 'Good until ' + new Date(out.e * 1000).toLocaleDateString() + '.' : 'It does not expire.'} 21+ only.`)}</textarea></label>
-          <label class="ui-lbl">Their mobile number or email<input class="pw-in" id="pwTo" placeholder="(555) 555-0134 or name@example.com" autocomplete="off" inputmode="email"></label>
+          <label class="ui-lbl">Message to send<textarea class="pw-in" readonly id="pwOutMsg">${esc(`Your Safe Bets ${planOf(RANK[out.t]).name} unlock code:\n${out.code}\n\nOpen ${WEB_URL} , enter your email${out.email ? ' (' + out.email + ')' : ''} and this code, then press Unlock. It works in one browser. ${out.e ? 'Good until ' + new Date(out.e * 1000).toLocaleDateString() + '.' : 'It does not expire.'} 21+ only.`)}</textarea></label>
+          <label class="ui-lbl">Their mobile number or email<input class="pw-in" id="pwTo" placeholder="(555) 555-0134 or name@example.com" autocomplete="off" inputmode="email" value="${esc(out.email || '')}"></label>
           <div class="ui-row"><button type="button" class="ui-cta sm" data-pw-send="sms">Text it</button><button type="button" class="ui-cta sm" data-pw-send="mail">Email it</button></div>
           <p class="ui-muted">Opens your own Messages or Mail with everything filled in: press Send there. If nothing opens, use Copy message.</p>
           <div class="ui-row"><button type="button" class="ui-ghost sm" data-pw-copy="pwOut">Copy code</button><button type="button" class="ui-ghost sm" data-pw-copy="pwOutMsg">Copy message</button></div>` : ''}
@@ -368,12 +377,12 @@ textarea.pw-in{min-height:96px;padding:10px 14px;resize:vertical;font-size:12.5p
     const t = e.target;
     const seg = t.closest('[data-ui-seg^="pwper|"]'); if (seg) { UI.period = seg.dataset.uiSeg.split('|')[1]; LS.set('period', UI.period); rerender(`[data-ui-seg="${seg.dataset.uiSeg}"]`); return; }
     if (t.closest('[data-pw-unlock]')) {
-      const code = ($('pwCode') || {}).value || ''; const r = await checkCode(code);
+      const code = ($('pwCode') || {}).value || '', em = ($('pwEm') || {}).value || ''; const r = await checkCode(code, em);
       if (!r.ok) { UI.msg = r.why; UI.msgOk = false; const m = $('pwMsg'); if (m) { m.textContent = r.why; m.className = 'pw-msg bad'; } const i = $('pwCode'); if (i) i.focus(); return; }
-      LS.set('code', code.replace(/\s+/g, '')); await refreshState(); UI.msg = `Unlocked: ${planOf(RANK[r.tier]).name}${r.exp ? ' until ' + new Date(r.exp * 1000).toLocaleDateString() : ''}.`; UI.msgOk = true;
+      LS.set('code', code.replace(/\s+/g, '')); if (r.email) LS.set('email', normEm(em)); await refreshState(); UI.msg = `Unlocked: ${planOf(RANK[r.tier]).name}${r.exp ? ' until ' + new Date(r.exp * 1000).toLocaleDateString() : ''}.`; UI.msgOk = true;
       SB.render(); paintChrome(); announce(); return;
     }
-    if (t.closest('[data-pw-forget]')) { LS.del('code'); await refreshState(); UI.msg = 'Your code was removed from this browser.'; UI.msgOk = true; SB.render(); paintChrome(); announce(); return; }
+    if (t.closest('[data-pw-forget]')) { LS.del('code'); LS.del('email'); await refreshState(); UI.msg = 'Your code was removed from this browser.'; UI.msgOk = true; SB.render(); paintChrome(); announce(); return; }
     const cp = t.closest('[data-pw-copy]'); if (cp) { copyEl(cp.dataset.pwCopy); return; }
     const snd = t.closest('[data-pw-send]'); if (snd) { sendCode(snd.dataset.pwSend); return; }
     const own = t.closest('[data-pw-own]'); if (!own) return; const act = own.dataset.pwOwn; UI.own.open = true;
@@ -392,8 +401,9 @@ textarea.pw-in{min-height:96px;padding:10px 14px;resize:vertical;font-size:12.5p
       else if (act === 'issue') {
         const j = LS.get('owner', null); if (!j) return;
         const tier = ['low', 'mid', 'high'].includes(UI.own.t) ? UI.own.t : 'mid', days = Number.isFinite(+UI.own.d) ? +UI.own.d : 34;
-        const out = await issue(j, tier, days), label = (($('pwLabel') || {}).value || '').trim().slice(0, 80);
-        const L = LS.get('issued', []); L.push({ i: out.id, t: out.t, e: out.e, label, at: Date.now() }); LS.set('issued', L.slice(-500));
+        const em = (($('pwEmail') || {}).value || '').trim(); if (!okEm(em)) { UI.own.msg = "Enter the tester's email: each code works only with that email."; return rerender('#pwEmail'); }
+        const out = await issue(j, tier, days, em), label = (($('pwLabel') || {}).value || '').trim().slice(0, 80);
+        const L = LS.get('issued', []); L.push({ i: out.id, t: out.t, e: out.e, label, em: out.email, at: Date.now() }); LS.set('issued', L.slice(-500));
         UI.own.out = out; UI.own.msg = (CFG && pubOk(CFG.publicKey) && CFG.publicKey.x === j.x) ? 'Code made.' : 'Code made, but it only works once this key is in the app (step 2).';
       } else if (act === 'cfg') {
         const links = {}; for (const inp of document.querySelectorAll('[data-pw-link]')) { const [id, per] = inp.dataset.pwLink.split('|'); const v = inp.value.trim(); (links[id] = links[id] || {})[per] = /^https:\/\/\S+$/.test(v) ? v : ''; }
@@ -412,7 +422,7 @@ textarea.pw-in{min-height:96px;padding:10px 14px;resize:vertical;font-size:12.5p
   });
   document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('[data-pw-own]')) UI.own.open = e.target.open; }, true);
 
-  window.__tiers = { NEED, needOf, can, rank, enforced, pending, onClaude, saveCode: c => LS.set('code', String(c).replace(/\s+/g, '')), checkCode, refreshState, issue, get state() { return { ...ST, owner: OWNER, cfg: CFGST }; }, get CFG() { return CFG; } };
+  window.__tiers = { NEED, needOf, can, rank, enforced, pending, onClaude, saveCode: (c, em) => { LS.set('code', String(c).replace(/\s+/g, '')); if (em) LS.set('email', normEm(em)); }, checkCode, refreshState, issue, get state() { return { ...ST, owner: OWNER, cfg: CFGST }; }, get CFG() { return CFG; } };
   SB.paywall = { can, rank, needOf, get tier() { return OWNER ? 'high' : enforced() ? ST.tier : 'all'; } };
   loadCfg();
 })();

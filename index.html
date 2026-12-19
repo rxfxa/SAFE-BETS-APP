@@ -620,14 +620,19 @@ h2{font:700 19px/1.2 'Rubik',sans-serif!important;letter-spacing:-.01em}
 <script>
 {const BETA_URL='https://claude.ai/artifact/RBKQe8F8NKUzgwYmG91Sqe',L=document.getElementById('betaLock'),M=document.getElementById('betaLockM'),open=()=>{if(L.isConnected)L.remove();};
  const local=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)||location.protocol==='file:';
- const locked=()=>{if(!L.isConnected)return;M.innerHTML='<b>Safe Bets is in private beta.</b><br>Log in to your beta account to use the app. Accounts are by invite only, for people 21 and over.<br><br><a href="'+BETA_URL+'" style="display:inline-block;background:#00d3f2;color:#02121a;font-weight:700;border-radius:10px;padding:12px 18px;text-decoration:none">Log in at Safe Bets Beta</a>';};
+ // the public landing page (landing.js): recent winning slips, how it works, plans; falls back to the plain message if it can't load
+ const landing=(mode,onForm,fallback)=>{const go=()=>window.__landing.render(L,mode,{betaUrl:BETA_URL,onForm}).catch(fallback);if(window.__landing)return go();
+   const sc=document.createElement('script');sc.src='landing.js';sc.onload=go;sc.onerror=fallback;document.head.appendChild(sc);};
+ const locked=()=>landing('beta',null,locked0);
+ const locked0=()=>{if(!L.isConnected)return;M.innerHTML='<b>Safe Bets is in private beta.</b><br>Log in to your beta account to use the app. Accounts are by invite only, for people 21 and over.<br><br><a href="'+BETA_URL+'" style="display:inline-block;background:#00d3f2;color:#02121a;font-weight:700;border-radius:10px;padding:12px 18px;text-decoration:none">Log in at Safe Bets Beta</a>';};
  // the web version (not claude.ai): a personal access code from the owner opens it, once per browser (tiers.js checks the signature)
  const web=()=>{const T0=Date.now(),wait=()=>{const T=window.__tiers,st=T&&T.state;if(!st||st.cfg==='loading'||!st.checked){if(Date.now()-T0<20000)return setTimeout(wait,200);M.textContent='The app could not load. Reload the page.';return;}
    if(!T.enforced()){M.innerHTML='<b>Safe Bets is in private beta.</b><br>The web version opens with a personal access code, and codes aren\'t switched on yet. Check back soon.';return;}
    if(st.owner||(st.tier&&st.tier!=='free'))return open();
-   M.innerHTML='<b>Safe Bets is in private beta.</b><br>Enter the personal access code the owner sent you. It works in one browser. 21+ only.<form id="betaCodeF" style="margin-top:14px;display:flex;flex-direction:column;gap:10px"><label for="betaCode" style="font-weight:600">Access code</label><textarea id="betaCode" rows="3" required autocomplete="off" spellcheck="false" style="font:15px ui-monospace,monospace;background:#060d1c;color:#e8eef8;border:1px solid #1c2840;border-radius:10px;padding:10px"></textarea><button style="min-height:44px;border:0;border-radius:10px;background:#00d3f2;color:#02121a;font-weight:700;font-size:16px">Unlock</button><p id="betaCodeE" role="alert" style="color:#ff6b6b;font-weight:600;margin:0"></p></form>'+(st.why?'<p style="color:#ffc35a">'+st.why.replace(/[<>&]/g,'')+'</p>':'');
-   document.getElementById('betaCodeF').addEventListener('submit',async e=>{e.preventDefault();const v=document.getElementById('betaCode').value,E=document.getElementById('betaCodeE');E.textContent='Checking…';
-     const r=await T.checkCode(v);if(!r.ok){E.textContent=r.why;return;}T.saveCode(v);await T.refreshState();open();if(window.SB&&SB.render)SB.render();});};wait();};
+   const wire=()=>{const F=document.getElementById('betaCodeF');if(!F)return;F.addEventListener('submit',async e=>{e.preventDefault();const v=document.getElementById('betaCode').value,em=(document.getElementById('betaEm')||{}).value||'',E=document.getElementById('betaCodeE');E.textContent='Checking…';
+     const r=await T.checkCode(v,em);if(!r.ok){E.textContent=r.why;return;}T.saveCode(v,em);await T.refreshState();open();if(window.SB&&SB.render)SB.render();});};
+   landing('web',wire,()=>{M.innerHTML='<b>Safe Bets is in private beta.</b><br>Enter the personal access code the owner sent you. It works in one browser. 21+ only.<form id="betaCodeF" style="margin-top:14px;display:flex;flex-direction:column;gap:10px"><label for="betaEm" style="font-weight:600">Email</label><input id="betaEm" type="email" required autocomplete="email" style="font:16px Inter,sans-serif;background:#060d1c;color:#e8eef8;border:1px solid #1c2840;border-radius:10px;padding:10px"><label for="betaCode" style="font-weight:600">Access code</label><textarea id="betaCode" rows="3" required autocomplete="off" spellcheck="false" style="font:15px ui-monospace,monospace;background:#060d1c;color:#e8eef8;border:1px solid #1c2840;border-radius:10px;padding:10px"></textarea><button style="min-height:44px;border:0;border-radius:10px;background:#00d3f2;color:#02121a;font-weight:700;font-size:16px">Unlock</button><p id="betaCodeE" role="alert" style="color:#ff6b6b;font-weight:600;margin:0"></p></form>'+(st.why?'<p style="color:#ffc35a">'+st.why.replace(/[<>&]/g,'')+'</p>':'');
+   wire();});};wait();};
  if(local)open();
  else if(!window.claude||typeof window.claude.use!=='function')web();
  else (async()=>{const get=n=>Promise.resolve().then(()=>window.claude.use(n)).catch(()=>null);
@@ -1654,23 +1659,25 @@ function lineupBanner(){const lu=DATA.lineups||{},t=Math.max(Date.parse(lu.check
   return `<div class="lineup"><span>📋</span><div>${chk?`<b>Injury report checked ${esc(chk)}.</b> `:'<b>Built on normal / recent lineups.</b> '}${old?'<b style="color:var(--no)">That is over a day old: check the latest report before betting.</b> ':''}Re-checked once a day by the morning run. Players ruled out are removed; questionable ones are left out of the auto parlays. Player lines without a posted prop use season averages.</div></div>`;}
 // current lineup check from the last box scores (nbalast4.json): a player who sat his team's last game, or played under 10 minutes, is out of the lineup
 function inLineup(pl,g){if(g.sport!=='nba')return true;const l=last4Of(pl.team,pl.name);if(!l||!l.rows.length)return true;const r=l.rows[l.rows.length-1];return !r.dnp&&(r.min==null||r.min>=10);}
-// Fantasy parlays (owner, 2026-12-18): every leg on ONE Los Angeles day, current lineups only; when that day's games are too few
-// the slip is filled with more legs per game (same game legs), up to the whole slip on one game
-function fzBuild(o){const base=o.perGame;let best=null;
+// Fantasy parlays (owner, 2026-12-18): every leg on ONE Los Angeles day, current lineups only.
+// Owner, 2026-12-19: "always pick strong slips with only 1-2 leg per game per fantasy parlay, don't overdo it": never more than
+// FZ_PER_GAME legs from one game. A day with too few games gives a shorter slip (said on the card), never a crowded one.
+const FZ_PER_GAME=2;
+function fzBuild(o){let best=null;const pg=Math.min(FZ_PER_GAME,o.perGame||FZ_PER_GAME);
   for(let d=0;d<8;d++){const day=dayOf(now()+d*864e5),gids=DATA.games.filter(g=>o.sports.includes(g.sport)&&openG(g)&&dayOf(startMs(g))===day).map(g=>g.id);if(!gids.length)continue;
-    for(const pg of [...new Set([base,base+2,base+5,o.n].filter(x=>x<=Math.max(base,o.n)))]){const T=buildTicket({...o,gids,perGame:pg,wide:true,lineup:true});T.day=day;T.sgpFill=pg>base;if(!best||T.legs.length>best.legs.length)best=T;if(T.legs.length>=o.n)return T;}}
+    const T=buildTicket({...o,gids,perGame:pg,wide:true,lineup:true});T.day=day;T.want=o.n;if(T.legs.length>=o.n)return T;if(!best||T.legs.length>best.legs.length)best=T;}
   return best||{legs:[],p:0,n:o.n,hours:0};}
-const fzDayNote=T=>T.day?`All legs on ${esc(new Date(T.day+'T12:00:00').toLocaleDateString([], {weekday:'long',month:'short',day:'numeric'}))} · current lineups${T.sgpFill?' · more legs per game (same game legs) to fill the slip':''}.`:'';
+const fzDayNote=T=>T.day?`All legs on ${esc(new Date(T.day+'T12:00:00').toLocaleDateString([], {weekday:'long',month:'short',day:'numeric'}))} · current lineups · at most ${FZ_PER_GAME} legs a game${T.want&&T.legs.length<T.want?` · ${T.legs.length} of ${T.want} legs: that day hasn't enough strong legs at ${FZ_PER_GAME} a game`:''}.`:'';
 function renderFantasy(){
   const minP=fz.safe==='safer'?.8:.7;
-  const F=fzBuild({n:fz.n,sports:fz.sports,minP,propsOnly:false,perPlayer:1,perGame:fz.sports.length===1?3:2,seed:fzSeed});
+  const F=fzBuild({n:fz.n,sports:fz.sports,minP,propsOnly:false,perPlayer:1,perGame:FZ_PER_GAME,seed:fzSeed});
   const allS=[['nba','NBA'],['nhl','NHL'],['soccer','Soccer'],['nfl','NFL'],['ncaaf','College FB']];
   let html=updatedLine()+`<h2>Fantasy parlay <small>mix any sports · 5 to 15 legs</small></h2>${lineupBanner()}
    <div class="fbox"><div class="ctrl"><div><div class="big mono" id="fzN">${fz.n}</div><div style="font-size:13px;color:var(--dim);font-weight:700">LEGS</div></div><input type="range" id="fzR" min="5" max="15" value="${fz.n}"></div>
    <div class="sec" style="margin-top:14px">Sports <span style="text-transform:none;letter-spacing:0;font-weight:600">· tap one to show only that sport, tap more to add</span></div><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="chip ${fz.sports.length===5?'on':''}" data-fs="all">All</button>${allS.map(([k,l])=>`<button class="chip ${fz.sports.includes(k)&&fz.sports.length<5?'on':''}" data-fs="${k}">${sportIco(k)}${l}</button>`).join('')}</div>
    <div class="sec" style="margin-top:14px">Style</div><div class="seg" id="fzSafe"><button data-v="safer" class="${fz.safe==='safer'?'on':''}">Safer legs</button><button data-v="balanced" class="${fz.safe==='balanced'?'on':''}">Bigger payout</button></div></div>`;
   html+=ticketCard('fantasy',`Your ${fz.n}-leg fantasy parlay`,F,fzDayNote(F))+`<button class="btn full ghost" id="fzNew" style="margin-bottom:6px">🔀 New mix</button>`;
-  const HY=[5,10,15].map(n=>fzBuild({n,sports:fz.sports,minP:.6,target:.7,propsOnly:false,perPlayer:1,perGame:fz.sports.length===1?3:2,seed:fzSeed}));
+  const HY=[5,10,15].map(n=>fzBuild({n,sports:fz.sports,minP:.6,target:.7,propsOnly:false,perPlayer:1,perGame:FZ_PER_GAME,seed:fzSeed}));
   html+=`<h2>High-yield tickets <small>${fz.sports.length===5?'mixed sports':fz.sports.map(s=>(allS.find(a=>a[0]===s)||[,s])[1]).join(' + ')} · bigger payouts</small></h2><div class="grid">${HY.map((T,i)=>ticketCard('hy'+[5,10,15][i],`High yield · ${[5,10,15][i]} legs`,T,'Legs around 70% each. Long shots by design, with a real payout if it lands. '+fzDayNote(T))).join('')}</div>
    <div class="note">Every extra leg cuts the chance of hitting. Treat 10 and 15 leggers as small-stake lottery tickets.</div>`;
   html+=sgpHTML(allS)+helpHTML()+megaHTML()+stackHTML()+recLegsHTML()+recsHTML(id=>!/^mp-|^up|^pt-|^f2-|^nd-/.test(id));

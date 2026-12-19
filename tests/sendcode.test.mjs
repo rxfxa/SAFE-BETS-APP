@@ -16,11 +16,14 @@ await p.evaluate(() => SB.goTab('plans')); await p.waitForSelector('details.pw-o
 const open = () => p.evaluate(() => { document.querySelector('details.pw-own').open = true; });
 await open(); await p.click('[data-pw-own="gen"]'); await p.waitForSelector('#pwPub'); await open();
 const pub = JSON.parse(await p.inputValue('#pwPub'));
-await p.fill('#pwLabel', 'Tester 1'); await p.click('[data-pw-own="issue"]'); await p.waitForSelector('#pwOut'); await open();
+await p.fill('#pwLabel', 'Tester 1'); await p.click('[data-pw-own="issue"]'); await p.waitForTimeout(300); await open();
+check('a code needs the tester\'s email', !(await p.$('#pwOut')) && /email/.test(await p.textContent('details.pw-own')));
+await p.fill('#pwEmail', 'Tester@Example.com'); await p.click('[data-pw-own="issue"]'); await p.waitForSelector('#pwOut'); await open();
 const code = await p.inputValue('#pwOut'), [pay, sig] = code.slice(4).split('.');
 check('a code made in Owner tools checks out against the shown public key', crypto.verify('sha256', Buffer.from(pay), { key: crypto.createPublicKey({ key: pub, format: 'jwk' }), dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url')));
 const msg = await p.inputValue('#pwOutMsg');
-check('the message has the code, the web link and the steps', msg.includes(code) && msg.includes('https://rxfxa.github.io/SAFE-BETS-APP/') && /Unlock/.test(msg));
+check('the message has the code, the email, the web link and the steps', msg.includes(code) && msg.includes('tester@example.com') && msg.includes('https://rxfxa.github.io/SAFE-BETS-APP/') && /Unlock/.test(msg));
+check('the code carries the email\'s hash, not the address', JSON.parse(Buffer.from(pay, 'base64url')).m === crypto.createHash('sha256').update('sb-email-v1:tester@example.com').digest('hex').slice(0, 16) && !Buffer.from(pay, 'base64url').toString().includes('@'));
 await p.fill('#pwTo', '(555) 555-0134'); await p.click('[data-pw-send="sms"]');
 await p.fill('#pwTo', 'tester@example.com'); await p.click('[data-pw-send="mail"]');
 const o = await p.evaluate(() => window.__opened);

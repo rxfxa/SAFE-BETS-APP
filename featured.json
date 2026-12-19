@@ -1,0 +1,60 @@
+{
+ "note": "Winning slips the owner sends in (shown first on the landing page). Each: title, day (YYYY-MM-DD), legs [labels], odds (as placed, e.g. +450), p (model chance, optional), link, note.",
+ "hits": [
+  {
+   "title": "11-leg NBA props combo",
+   "status": "cashed",
+   "stake": 5.4,
+   "payout": 300.09,
+   "note": "The owner's own slip, built with the app's simulations. Cashed out with 9 legs hit and the last 2 still open; past results don't predict future ones.",
+   "legs": [
+    {
+     "sport": "nba",
+     "label": "Collin Murray-Boyles 6+ rebounds"
+    },
+    {
+     "sport": "nba",
+     "label": "AJ Dybantsa 25+ points + rebounds + assists"
+    },
+    {
+     "sport": "nba",
+     "label": "Jared McCain 15+ points + rebounds + assists"
+    },
+    {
+     "sport": "nba",
+     "label": "Kevin Huerter 2+ assists"
+    },
+    {
+     "sport": "nba",
+     "label": "Julius Randle 25+ points + rebounds + assists"
+    },
+    {
+     "sport": "nba",
+     "label": "Jayson Tatum 3+ three-pointers made"
+    },
+    {
+     "sport": "nba",
+     "label": "Tre Jones 10+ points + rebounds + assists"
+    },
+    {
+     "sport": "nba",
+     "label": "Amen Thompson 20+ points + rebounds"
+    },
+    {
+     "sport": "nba",
+     "label": "Giannis Antetokounmpo 35+ points + rebounds"
+    },
+    {
+     "sport": "nba",
+     "label": "Miles Bridges 2+ three-pointers made",
+     "open": true
+    },
+    {
+     "sport": "nba",
+     "label": "Michael Porter Jr. 3+ three-pointers made",
+     "open": true
+    }
+   ]
+  }
+ ]
+}

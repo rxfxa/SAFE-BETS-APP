@@ -128,17 +128,6 @@
     "source": "https://www.basketball-reference.com/teams/BRK/2027.html"
    },
    {
-    "name": "Michael Porter Jr.",
-    "pos": "F",
-    "gp": 14,
-    "mpg": 32.9,
-    "ppg": 20.2,
-    "rpg": 6.9,
-    "apg": 1.6,
-    "starter": true,
-    "source": "https://www.basketball-reference.com/teams/BRK/2027.html"
-   },
-   {
     "name": "Egor Dëmin",
     "pos": "G",
     "gp": 9,
@@ -236,6 +225,30 @@
     "apg": 0.9,
     "starter": false,
     "source": "https://www.basketball-reference.com/teams/BRK/2027.html"
+   },
+   {
+    "name": "Trey Murphy III",
+    "pos": "F",
+    "gp": 10,
+    "mpg": 32.4,
+    "ppg": 15.7,
+    "rpg": 4.7,
+    "apg": 3.3,
+    "starter": false,
+    "source": "https://www.basketball-reference.com/teams/NOP/2027.html",
+    "note": "moved NOP to BKN (plays for BKN in ESPN box scores, Dec 2026); season averages are from NOP"
+   },
+   {
+    "name": "Jordan Poole",
+    "pos": "G",
+    "gp": 12,
+    "mpg": 22.3,
+    "ppg": 11.3,
+    "rpg": 1.8,
+    "apg": 3.2,
+    "starter": false,
+    "source": "https://www.basketball-reference.com/teams/NOP/2027.html",
+    "note": "moved NOP to BKN (plays for BKN in ESPN box scores, Dec 2026); season averages are from NOP"
    }
   ],
   "BOS": [
@@ -2157,17 +2170,6 @@
   ],
   "NOP": [
    {
-    "name": "Trey Murphy III",
-    "pos": "F",
-    "gp": 10,
-    "mpg": 32.4,
-    "ppg": 15.7,
-    "rpg": 4.7,
-    "apg": 3.3,
-    "starter": true,
-    "source": "https://www.basketball-reference.com/teams/NOP/2027.html"
-   },
-   {
     "name": "Zion Williamson",
     "pos": "F",
     "gp": 16,
@@ -2175,17 +2177,6 @@
     "ppg": 21.7,
     "rpg": 5.4,
     "apg": 2.8,
-    "starter": true,
-    "source": "https://www.basketball-reference.com/teams/NOP/2027.html"
-   },
-   {
-    "name": "Dejounte Murray",
-    "pos": "G",
-    "gp": 9,
-    "mpg": 31.3,
-    "ppg": 13.4,
-    "rpg": 4.6,
-    "apg": 4.4,
     "starter": true,
     "source": "https://www.basketball-reference.com/teams/NOP/2027.html"
    },
@@ -2234,17 +2225,6 @@
     "source": "https://www.basketball-reference.com/teams/NOP/2027.html"
    },
    {
-    "name": "Jordan Poole",
-    "pos": "G",
-    "gp": 12,
-    "mpg": 22.3,
-    "ppg": 11.3,
-    "rpg": 1.8,
-    "apg": 3.2,
-    "starter": false,
-    "source": "https://www.basketball-reference.com/teams/NOP/2027.html"
-   },
-   {
     "name": "Derik Queen",
     "pos": "C",
     "gp": 18,
@@ -2276,6 +2256,30 @@
     "apg": 0.8,
     "starter": false,
     "source": "https://www.basketball-reference.com/teams/NOP/2027.html"
+   },
+   {
+    "name": "Jalen Green",
+    "pos": "G",
+    "gp": 15,
+    "mpg": 26.8,
+    "ppg": 12.5,
+    "rpg": 3.7,
+    "apg": 3.2,
+    "starter": false,
+    "source": "https://www.basketball-reference.com/teams/PHO/2027.html",
+    "note": "moved PHX to NOP (trade Dec 3, 2026: Suns, ESPN); season averages are from PHX"
+   },
+   {
+    "name": "Michael Porter Jr.",
+    "pos": "F",
+    "gp": 14,
+    "mpg": 32.9,
+    "ppg": 20.2,
+    "rpg": 6.9,
+    "apg": 1.6,
+    "starter": false,
+    "source": "https://www.basketball-reference.com/teams/BRK/2027.html",
+    "note": "moved BKN to NOP (plays for NOP in ESPN box scores, Dec 2026); season averages are from BKN"
    }
   ],
   "NYK": [
@@ -2783,17 +2787,6 @@
     "source": "https://www.basketball-reference.com/teams/PHO/2027.html"
    },
    {
-    "name": "Jalen Green",
-    "pos": "G",
-    "gp": 15,
-    "mpg": 26.8,
-    "ppg": 12.5,
-    "rpg": 3.7,
-    "apg": 3.2,
-    "starter": true,
-    "source": "https://www.basketball-reference.com/teams/PHO/2027.html"
-   },
-   {
     "name": "Collin Gillespie",
     "pos": "G",
     "gp": 15,
@@ -2858,6 +2851,18 @@
     "apg": 1.1,
     "starter": false,
     "source": "https://www.basketball-reference.com/teams/PHO/2027.html"
+   },
+   {
+    "name": "Dejounte Murray",
+    "pos": "G",
+    "gp": 9,
+    "mpg": 31.3,
+    "ppg": 13.4,
+    "rpg": 4.6,
+    "apg": 4.4,
+    "starter": false,
+    "source": "https://www.basketball-reference.com/teams/NOP/2027.html",
+    "note": "moved NOP to PHX (trade Dec 3, 2026: Suns, ESPN); season averages are from NOP"
    }
   ],
   "POR": [

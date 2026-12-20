@@ -888,17 +888,6 @@
     "source": "https://www.basketball-reference.com/teams/DEN/2027.html"
    },
    {
-    "name": "Aaron Gordon",
-    "pos": "F",
-    "gp": 14,
-    "mpg": 29.3,
-    "ppg": 11.6,
-    "rpg": 4.8,
-    "apg": 1.9,
-    "starter": true,
-    "source": "https://www.basketball-reference.com/teams/DEN/2027.html"
-   },
-   {
     "name": "Cameron Johnson",
     "pos": "F",
     "gp": 11,
@@ -963,6 +952,42 @@
     "apg": 0.4,
     "starter": false,
     "source": "https://www.basketball-reference.com/teams/DEN/2027.html"
+   },
+   {
+    "name": "Rui Hachimura",
+    "pos": "F",
+    "gp": 13,
+    "mpg": 29.2,
+    "ppg": 14.0,
+    "rpg": 6.2,
+    "apg": 1.5,
+    "starter": false,
+    "source": "https://www.basketball-reference.com/teams/LAC/2027.html",
+    "note": "traded LAC to DEN (Dec 16-17, 2026; NBA.com); season averages are from LAC"
+   },
+   {
+    "name": "Derrick Jones Jr.",
+    "pos": "F",
+    "gp": 14,
+    "mpg": 28.4,
+    "ppg": 10.3,
+    "rpg": 4.5,
+    "apg": 1.2,
+    "starter": false,
+    "source": "https://www.basketball-reference.com/teams/LAC/2027.html",
+    "note": "traded LAC to DEN (Dec 16-17, 2026; NBA.com); season averages are from LAC"
+   },
+   {
+    "name": "Kris Dunn",
+    "pos": "G",
+    "gp": 15,
+    "mpg": 25.9,
+    "ppg": 7.0,
+    "rpg": 3.7,
+    "apg": 4.1,
+    "starter": false,
+    "source": "https://www.basketball-reference.com/teams/LAC/2027.html",
+    "note": "traded LAC to DEN (Dec 16-17, 2026; NBA.com); season averages are from LAC"
    }
   ],
   "DET": [
@@ -1459,39 +1484,6 @@
     "source": "https://www.basketball-reference.com/teams/LAC/2027.html"
    },
    {
-    "name": "Rui Hachimura",
-    "pos": "F",
-    "gp": 13,
-    "mpg": 29.2,
-    "ppg": 14.0,
-    "rpg": 6.2,
-    "apg": 1.5,
-    "starter": true,
-    "source": "https://www.basketball-reference.com/teams/LAC/2027.html"
-   },
-   {
-    "name": "Derrick Jones Jr.",
-    "pos": "F",
-    "gp": 14,
-    "mpg": 28.4,
-    "ppg": 10.3,
-    "rpg": 4.5,
-    "apg": 1.2,
-    "starter": true,
-    "source": "https://www.basketball-reference.com/teams/LAC/2027.html"
-   },
-   {
-    "name": "Kris Dunn",
-    "pos": "G",
-    "gp": 15,
-    "mpg": 25.9,
-    "ppg": 7.0,
-    "rpg": 3.7,
-    "apg": 4.1,
-    "starter": true,
-    "source": "https://www.basketball-reference.com/teams/LAC/2027.html"
-   },
-   {
     "name": "Brook Lopez",
     "pos": "C",
     "gp": 15,
@@ -1556,6 +1548,18 @@
     "apg": 0.7,
     "starter": false,
     "source": "https://www.basketball-reference.com/teams/LAC/2027.html"
+   },
+   {
+    "name": "Aaron Gordon",
+    "pos": "F",
+    "gp": 14,
+    "mpg": 29.3,
+    "ppg": 11.6,
+    "rpg": 4.8,
+    "apg": 1.9,
+    "starter": false,
+    "source": "https://www.basketball-reference.com/teams/DEN/2027.html",
+    "note": "traded DEN to LAC (Dec 16-17, 2026; NBA.com); season averages are from DEN"
    }
   ],
   "LAL": [

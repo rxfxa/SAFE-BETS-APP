@@ -122,7 +122,12 @@ try {
   } else {
     // grade: game legs with the page's own settle rules; player legs from ESPN box scores
     const todo = recs.days.filter(d => d.parlays.some(P => P.result === 'pending'));
-    const games = await page.evaluate(legs => legs.map(L => { const g = SB.gameById(L.gid); if (!g || !SB.isFinal(g) || /^[PU]:/.test(L.key)) return null; const r = SB.evalMarket(g, L.key, g.score.home, g.score.away); return r == null ? null : { res: r, actual: `${g.home.abbr} ${g.score.home}-${g.score.away} ${g.away.abbr}` }; }),
+    const games = await page.evaluate(legs => legs.map(L => { const g = SB.gameById(L.gid); if (!g || !SB.isFinal(g) || /^[PU]:/.test(L.key)) return null; let r = SB.evalMarket(g, L.key, g.score.home, g.score.away);
+      // a final in the feed can lose its markets (finished games carry no prices): settle on a stub of the game, as for games that left the feed
+      if (r == null) r = SB.evalMarket({ id: g.id, sport: g.sport, comp: g.comp || '', start: g.start, home: g.home, away: g.away, status: 'closed' }, L.key, g.score.home, g.score.away);
+      // a game total whose ladder went with the prices (NBA / NFL totals are built around the posted total): the line is in the key
+      const tm = r == null && /^([OU])(\d+\.5)$/.exec(L.key); if (tm) { const t = g.score.home + g.score.away, x = +tm[2]; r = tm[1] === 'O' ? t > x : t < x; }
+      return r == null ? null : { res: r, actual: `${g.home.abbr} ${g.score.home}-${g.score.away} ${g.away.abbr}` }; }),
       todo.flatMap(d => d.parlays.flatMap(P => P.legs)));
     let k = 0; for (const d of todo) for (const P of d.parlays) for (const L of P.legs) { const r = games[k++]; if (r && L.res == null) { L.res = r.res; L.actual = r.actual; } }
     // curl, not fetch: Node's fetch ignores the HTTPS proxy this environment's network goes through

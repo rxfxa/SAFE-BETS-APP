@@ -169,10 +169,10 @@ print(json.dumps(ns['extract'](sys.argv[3], 'path', 'EID', 'D')))`;
 })();`); return f; };
   const run = init => spawnSync('node', ['tools/recs.mjs', 'snapshot'], { cwd: ROOT, encoding: 'utf8', timeout: 240000, env: { ...process.env, RECS_FILE: RF, F2_FILE: path.join(TMP, 'none.json'), RECS_INIT: init } });
   const P = (id, tab, result = 'pending', title = id) => ({ id, tab, title, p: .3, result, legs: [] });
-  fs.writeFileSync(RF, JSON.stringify({ updated: null, days: [{ day: '2026-12-31', made: 'x', parlays: [P('nd-test', 'nextday', 'pending', 'old'), P('nd-won', 'nextday', 'won'), P('mp-x', 'picks')] }] }));
-  const r1 = run(stub({ day: '2026-12-31', skipped: false })), R1 = JSON.parse(fs.readFileSync(RF, 'utf8'));
-  const d31 = (R1.days.find(d => d.day === '2026-12-31') || { parlays: [] }).parlays, nd = d31.find(x => x.id === 'nd-test');
-  check('snapshot runs with the next-day step (stand-in checker, pinned feed)', r1.status === 0 && /snapshot nextday 2026-12-31: 1 parlays \(nd-test\)/.test(r1.stdout), (r1.stdout + r1.stderr).slice(-400));
+  fs.writeFileSync(RF, JSON.stringify({ updated: null, days: [{ day: '2031-06-15', made: 'x', parlays: [P('nd-test', 'nextday', 'pending', 'old'), P('nd-won', 'nextday', 'won'), P('mp-x', 'picks')] }] }));
+  const r1 = run(stub({ day: '2031-06-15', skipped: false })), R1 = JSON.parse(fs.readFileSync(RF, 'utf8'));
+  const d31 = (R1.days.find(d => d.day === '2031-06-15') || { parlays: [] }).parlays, nd = d31.find(x => x.id === 'nd-test');
+  check('snapshot runs with the next-day step (stand-in checker, pinned feed)', r1.status === 0 && /snapshot nextday 2031-06-15: 1 parlays \(nd-test\)/.test(r1.stdout), (r1.stdout + r1.stderr).slice(-400));
   check('snapshot: the checker\'s nd-* cards saved as tab "nextday" under its day, replacing its pending ones; graded ones and other tabs kept; a 1-leg card left out',
     !!nd && nd.tab === 'nextday' && nd.result === 'pending' && nd.title === 'Next day test' && nd.p === .2 && d31.map(x => x.id).sort().join() === 'mp-x,nd-test,nd-won' && d31.find(x => x.id === 'nd-won').result === 'won', JSON.stringify(d31.map(x => [x.id, x.title])));
   const factsOk = !!nd && nd.legs.length === 3 && nd.legs.every(L => { const g = FEED.find(x => x.id === L.gid);
@@ -186,7 +186,7 @@ print(json.dumps(ns['extract'](sys.argv[3], 'path', 'EID', 'D')))`;
   fs.writeFileSync(RF, JSON.stringify(R1));
   const r2 = run(stub({ day: null, skipped: true })), R2 = JSON.parse(fs.readFileSync(RF, 'utf8')), md2 = (R2.days.find(d => d.day === mainDay) || { parlays: [] }).parlays;
   check('snapshot: a skipped checker saves nothing (said in the log) and the saved next-day parlays stay as they were', r2.status === 0 && /nextday: the checker skipped its next-day parlays, nothing saved/.test(r2.stdout) &&
-    JSON.stringify(R2.days.find(d => d.day === '2026-12-31')) === JSON.stringify(R1.days.find(d => d.day === '2026-12-31')), (r2.stdout + r2.stderr).slice(-300));
+    JSON.stringify(R2.days.find(d => d.day === '2031-06-15')) === JSON.stringify(R1.days.find(d => d.day === '2031-06-15')), (r2.stdout + r2.stderr).slice(-300));
   check('snapshot: the main snapshot\'s day keeps the pending next-day and Fantasy 2.0 parlays saved there', !!mainDay && md2.some(x => x.id === 'nd-keep' && x.result === 'pending') && md2.some(x => x.id === 'f2-keep'), `${mainDay} ${md2.map(x => x.id).join()}`);
   fs.rmSync(TMP, { recursive: true, force: true });
 }

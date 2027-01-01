@@ -2522,7 +2522,7 @@ function openSlip(){
     <div id="naiveOut" class="kvs"></div></div>
    <button class="btn full" id="saveP">Save to My Parlays</button><button class="btn full ghost" id="copyP">Copy legs</button>
    <div class="note">Parlay method inspired by RoyBets (@ComboProps). The anchor leg (★) is your most likely leg; the others should help it, not fight it. Same-game legs are priced together, not just multiplied: exactly from the score grid for soccer and NHL, and over ${NSIM.toLocaleString()} seeded simulations for NBA, NFL and college football. Hit chances are model estimates.</div>`,{type:'slip',label:'Parlay builder'});
-  const S=$('sheetBody');
+  const S=$('sheetBody');try{emit('slipsheet',{el:S,slip:slip.slice()});}catch(e){console.error(e);}
   S.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{const [gid,key]=b.dataset.rm.split('|');toggleLeg(gid,key);if(slip.length)openSlip();else closeSheet();});
   S.querySelectorAll('[data-star]').forEach(b=>b.onclick=()=>{baseKey=b.dataset.star;saveSlip();openSlip();});
   $('clearSlip').onclick=()=>{slip=[];baseKey=null;saveSlip();renderSlipBar();emit('slip',slip);closeSheet();};
@@ -2738,7 +2738,7 @@ function calcOT(){
                              sheet) and calls render(mainEl, params); a plain tab click passes {}. render() redraws the view.
                              openSheet(html[, {label}]), closeSheet() modal bottom-sheet helpers (focus, Escape, inert page).
                              on(event, fn) -> unsubscribe fn. Events: 'data' (DATA, after every data load; a late subscriber
-                             gets one call right away), 'slip' (slip array), 'oddsformat' (format), 'theme' (kept for modules: the app now has one
+                             gets one call right away), 'slip' (slip array), 'slipsheet' ({el, slip} after the Parlay builder sheet draws; wizard.js adds its panel), 'oddsformat' (format), 'theme' (kept for modules: the app now has one
                              committed black theme and no toggle, so 'theme' does not fire; treat the theme as 'dark').
    Built-in tab keys: trending, props, fantasy, parlays, odds, soccer, nba, nfl, nhl, ncaaf, mine, lab. Tab order is fixed by
    TAB_ORDER (trending, soccerparlays, lottos, parlays, props, fantasy, mine, soccer…ncaaf, injuries, odds, sim, lab); `after` only places other keys.
@@ -2939,6 +2939,7 @@ window.__fm2={legMeta,legRho,jointP,bvnP,gameJoint,helpPairs,helpGroups,sgpTicke
 <script src="fantasy2.js"></script>
 <script src="checker.js"></script>
 <script src="pastslips.js"></script>
+<script src="wizard.js"></script>
 </body>
 </html>
 

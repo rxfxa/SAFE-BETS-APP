@@ -23,10 +23,18 @@ if (!SB || !(SB.version >= 2) || typeof SB.registerTab !== 'function') { console
 const { esc } = SB;
 const MARGIN = new Set(['nba', 'nfl', 'ncaaf']), GOALS = new Set(['soccer', 'nhl']);
 const MARKETS = [['moneyline', 'Winner / moneyline'], ['spread', 'Spread'], ['total', 'Total (over/under)'], ['player_points', 'Player points'],
-  ['player_rebounds', 'Player rebounds'], ['player_assists', 'Player assists'], ['btts', 'Both teams to score'], ['correct_score', 'Correct score'],
+  ['player_rebounds', 'Player rebounds'], ['player_assists', 'Player assists'], ['player_pra', 'Pts + Reb + Ast'], ['player_pr', 'Pts + Reb'], ['player_pa', 'Pts + Ast'], ['player_ra', 'Reb + Ast'], ['btts', 'Both teams to score'], ['correct_score', 'Correct score'],
   ['double_chance', 'Double chance'], ['draw', 'Draw'], ['passing_yards', 'Passing yards'], ['rushing_yards', 'Rushing yards'], ['receiving_yards', 'Receiving yards'], ['receptions', 'Receptions'], ['anytime_td', 'Anytime touchdown'], ['player_other', 'Other player prop'], ['other', 'Other']];
 const BOOK_PROP = new Set(['passing_yards', 'rushing_yards', 'receiving_yards', 'receptions', 'anytime_td']);  // priced from the odds typed on the slip when we have no model
 const MARKET_IDS = MARKETS.map(m => m[0]);
+const COMBO = new Set(['player_pra', 'player_pr', 'player_pa', 'player_ra']);
+// combined-stat legs: a screen cuts "points + rebounds + assists" off ("points + rebounds + a…", "points + rebounds"): owner rule, any
+// "points + rebounds" leg is points + rebounds + assists
+function comboOf(t) { t = String(t || '').toLowerCase();
+  if (/points?\s*\+\s*reb|pts\s*\+\s*reb|\bpra\b|\bp\s*\+\s*r\b/.test(t)) return 'player_pra';
+  if (/points?\s*\+\s*assists?|pts\s*\+\s*ast/.test(t)) return 'player_pa';
+  if (/rebounds?\s*\+\s*assists?|reb\s*\+\s*ast/.test(t)) return 'player_ra';
+  return null; }
 const STAT = { player_points: 'pts', player_rebounds: 'reb', player_assists: 'ast' };
 const GENERIC = new Set(['city', 'united', 'state', 'club', 'real', 'sporting', 'athletic', 'saint', 'team', 'the', 'fc', 'sc', 'cf', 'ac', 'de', 'la']);
 
@@ -44,6 +52,7 @@ const rerender = () => { if (activeTab() === 'slipcheck') SB.render(); };
 function bookDec(s) { // odds exactly as printed on the slip -> decimal price, or null
   s = str(s, 24); if (!s) return null;
   if (/^(evens?|ev|even money)$/i.test(s)) return 2;
+  const pc = /^(\d+(?:\.\d+)?)\s*%$/.exec(s); if (pc) { const x = parseFloat(pc[1]); return x > 0 && x < 100 ? 100 / x : null; } // a chance printed as a percent (Polymarket)
   const ct = /^(\d+(?:\.\d+)?)\s*¢$/.exec(s); if (ct) { const x = parseFloat(ct[1]); return x > 0 && x < 100 ? 100 / x : null; } // Polymarket share price in cents
   if (/^0?\.\d+$/.test(s)) { const x = parseFloat(s); return x > 0 && x < 1 ? 1 / x : null; } // share price as a fraction of $1
   const fmt = /^[+−-]\s*\d/.test(s) ? 'american' : /\d\s*\/\s*\d/.test(s) ? 'fractional' : (/^\d+[.,]\d+$/.test(s) && parseFloat(s.replace(',', '.')) < 30) ? 'decimal' : 'american';
@@ -223,7 +232,7 @@ function sideOf(g, text) { const t = N(text); const h = teamScore(g.home, t), a 
 function bookLeg(out, g, leg, mk, side, line, dec, pOverride) { // a leg priced from the odds on the slip, or from the player model
   out.g = g; out.bookOnly = pOverride == null;  // only a leg priced from the slip's odds is "book only"
   const sideTxt = side === 'O' ? 'over' : side === 'U' ? 'under' : '';
-  const who = STAT[mk] || mk === 'player_other' || BOOK_PROP.has(mk) ? playerName(leg) : str(leg.pick);
+  const who = STAT[mk] || mk === 'player_other' || COMBO.has(mk) || BOOK_PROP.has(mk) ? playerName(leg) : str(leg.pick);
   out.label = [who, sideTxt, line != null ? String(line) : '', mk === 'player_other' ? 'prop' : marketName(mk)].filter(Boolean).join(' ');
   out.key = `B:${mk}:${side || '-'}:${line != null ? line : '-'}:${N(str(leg.pick)).replace(/\s+/g, '-')}`;
   if (mk === 'moneyline') { const sd = sideOf(g, `${str(leg.pick)} ${str(leg.sel)}`); if (sd) out.gameKey = `SC:ml:${sd}`; }
@@ -247,7 +256,7 @@ function matchLeg(leg) {
   let side = /^under$/i.test(leg.side) ? 'U' : /^over$/i.test(leg.side) ? 'O' : null;
   let line = num(leg.line);
   // player props
-  if (STAT[mk] || mk === 'player_other' || BOOK_PROP.has(mk)) {
+  if (STAT[mk] || mk === 'player_other' || COMBO.has(mk) || BOOK_PROP.has(mk)) {
     if (mk !== 'anytime_td') ({ side, line } = plusLine(leg, side, line));
     const stat = STAT[mk];
     const pr = stat ? findPlayer(leg.pick, stat, leg) : null;
@@ -259,7 +268,7 @@ function matchLeg(leg) {
       const rp = findRotation(leg.pick); const g = rp ? findGame(nbaLeg(leg), rp.team) : null;
       if (rp && g && (g.home.abbr === rp.team || g.away.abbr === rp.team)) { out.g = g; out.key = `L:${rp.team}-${rp.slug}:${Math.floor(line) + 1}`; }
       else out.why = rp ? 'Player found, but his game is not on the board' : 'Player not in our data';
-    } else out.why = mk === 'player_other' ? 'We only price points, rebounds and assists' : !side ? 'Pick over or under' : line == null ? 'Add the line'
+    } else out.why = COMBO.has(mk) ? 'Combined stats are priced from the slip\'s odds; the Parlay Wizard above shows his hit history' : mk === 'player_other' ? 'We only price points, rebounds and assists' : !side ? 'Pick over or under' : line == null ? 'Add the line'
       : pr && pr.stat === stat ? 'His last posted line is for a game no longer in our feed' : 'Player not in our props';
     if (!out.key) {
       const g = out.g || findGame(leg) || findDone(leg), dec = bookDec(leg.odds);
@@ -268,7 +277,7 @@ function matchLeg(leg) {
       if (g && pmv != null) return Object.assign(bookLeg(out, g, leg, mk, side, line, dec, pmv), { model: true });  // no odds needed: our player model prices it
       if (g && dec) return bookLeg(out, g, leg, mk, side, line, dec);  // no model: the book's price on the slip prices it
       out.g = g; out.status = g ? 'game' : 'none';
-      if (g && !dec && (BOOK_PROP.has(mk) || mk === 'player_other')) out.why = 'No model for this prop. Type the book\'s odds (e.g. +150) to price it.';
+      if (g && !dec && (BOOK_PROP.has(mk) || mk === 'player_other' || COMBO.has(mk))) out.why = 'No model for this prop. Type the book\'s odds (e.g. +150) to price it.';
       return out;
     }
   } else {
@@ -377,7 +386,7 @@ function analyze(slip) {
   const corr = J.groups.filter(G => G.rows.length > 1).map(G => ({ g: G.g, ratio: G.indep > 0 ? G.p / G.indep : 1, n: G.rows.length, free: G.free }));
   return { rows, M, U, p: J.p, indep, groups: J.groups, bookTot, decCmp, full, ev, verdict, tone, long, weakest, corr, stake: slip.stake > 0 ? slip.stake : null, slip };
 }
-const legText = L => [L.pick, L.side, L.line != null && L.line !== '' ? L.line : '', marketName(L.market) !== 'Other' && !STAT[L.market] ? '' : '', L.event ? `(${L.event})` : ''].filter(Boolean).join(' ').trim() || 'Leg';
+const legText = L => [L.pick, L.side, L.line != null && L.line !== '' ? L.line : '', COMBO.has(L.market) ? marketName(L.market) : '', L.event ? `(${L.event})` : ''].filter(Boolean).join(' ').trim() || 'Leg';
 const marketName = id => (MARKETS.find(m => m[0] === id) || [, 'Other'])[1];
 function opinion(A) {
   if (!A.M.length) return 'We can\'t match any of these legs to games we price, so there is no honest number to give. Fix the team or player names below, or check that the games are on the board.';
@@ -427,11 +436,12 @@ let sampleFn = null, aiImages = false, aiState = 'checking';
 })();
 const saveDraft = () => store.set('sc.draft', st.slip);
 function cleanSlip(r) {
-  const legs = (Array.isArray(r && r.legs) ? r.legs : []).slice(0, 15).map(l => {
-    const market = MARKET_IDS.includes(l && l.market) ? l.market : 'other', sel = str(l && l.selection);
+  const legs = (Array.isArray(r && r.legs) ? r.legs : []).slice(0, 30).map(l => {
+    let market = MARKET_IDS.includes(l && l.market) ? l.market : 'other'; const sel = str(l && l.selection);
+    const cm = comboOf(sel + ' ' + str(l && l.market)); if (cm && (STAT[market] || market === 'player_other' || market === 'other' || COMBO.has(market))) market = cm;
     let side = /^over$/i.test(l && l.side) ? 'Over' : /^under$/i.test(l && l.side) ? 'Under' : '';
     if (!side && /\b(over|o)\s*\d/i.test(sel)) side = 'Over'; else if (!side && /\b(under|u)\s*\d/i.test(sel)) side = 'Under';
-    const pick = STAT[market] || market === 'player_other' ? str(l.player || sel) : market === 'total' ? str(l.team || '') : str(l.team || sel);
+    const pick = STAT[market] || market === 'player_other' || COMBO.has(market) ? str(l.player || sel) : market === 'total' ? str(l.team || '') : str(l.team || sel);
     return { event: str(l && l.event), market, pick, side, line: num(l && l.line) ?? '', odds: str(l && l.odds, 16), sport: str(l && l.sport, 20), sel,
       conf: Math.max(0, Math.min(1, +((l && l.confidence) ?? 1) || 0)) };
   });
@@ -442,9 +452,10 @@ const PROMPT = `This image is a screenshot of a sports bet slip from a sportsboo
 Read it exactly as shown. Do not guess values that are not visible.
 Reply with ONLY one JSON object:
 {"book": string|null, "betType": "parlay"|"single"|"sgp"|"teaser"|"other", "stake": number|null, "totalOdds": string|null (exactly as printed, e.g. "+650" or "7.50"), "payout": number|null (total return or to-win as printed),
- "legs": [{"sport": "nba"|"nfl"|"ncaaf"|"nhl"|"soccer"|"mlb"|"mma"|"other", "event": "Away Team @ Home Team or Team A vs Team B as printed", "market": "moneyline"|"spread"|"total"|"player_points"|"player_rebounds"|"player_assists"|"passing_yards"|"rushing_yards"|"receiving_yards"|"receptions"|"anytime_td"|"player_other"|"player_other"|"btts"|"correct_score"|"double_chance"|"draw"|"other", "selection": "the pick as printed", "team": string|null, "player": string|null, "side": "over"|"under"|null, "line": number|null, "odds": string|null (as printed), "confidence": number between 0 and 1}],
+ "legs": [{"sport": "nba"|"nfl"|"ncaaf"|"nhl"|"soccer"|"mlb"|"mma"|"other", "event": "Away Team @ Home Team or Team A vs Team B as printed", "market": "moneyline"|"spread"|"total"|"player_points"|"player_rebounds"|"player_assists"|"player_pra"|"player_pr"|"player_pa"|"player_ra"|"passing_yards"|"rushing_yards"|"receiving_yards"|"receptions"|"anytime_td"|"player_other"|"player_other"|"btts"|"correct_score"|"double_chance"|"draw"|"other", "selection": "the pick as printed", "team": string|null, "player": string|null, "side": "over"|"under"|null, "line": number|null, "odds": string|null (as printed), "confidence": number between 0 and 1}],
  "notes": "anything unclear, or empty"}
 It may be a Polymarket screenshot (one position, a combo/parlay, or the portfolio list). Then book = "Polymarket", every market (or combo leg) is a leg, selection = the outcome bought (Yes / No / a team), odds = the average price exactly as shown in cents (for example "63¢"), stake = the cost, payout = the "to win" or shares value if shown. A player market like "LeBron James: Points O/U 24.5" bought Yes is market player_points, side over, line 24.5; bought No is side under.
+COMBINED STATS: "points + rebounds + assists" (or PRA, Pts+Reb+Ast) is market "player_pra". Screens often cut this text off ("points + rebounds + a…", "points + rebounds + ass", or just "points + rebounds"): treat EVERY leg that shows "points + rebounds" as player_pra (points + rebounds + assists), never as player_points or player_pr, and write the selection with the full words, e.g. "No Jalen Brunson 50+ points + rebounds + assists". Keep the "N+" number exactly as printed in the selection. A percent next to a leg (e.g. "88%") is its odds: odds = "88%".
 If the image is not a bet slip, reply {"error": "not a bet slip"}.`;
 const ERR = { not_granted: 'The AI reader wasn\'t allowed, so enter the legs by hand below.', sampling_disabled: 'AI reading isn\'t available on this account. Enter the legs by hand.',
   images_unavailable: 'AI image reading isn\'t available here. Enter the legs by hand.', rate_limited: 'Too many AI requests right now. Try again in a minute, or enter the legs by hand.',
@@ -789,7 +800,15 @@ function injuryWorry(A) {
 function render(main) {
   const head = `<h2>Slip Check <small>bring a bet from any app</small></h2>
     <div class="note sc-lead">Upload a screenshot of a bet slip from Polymarket, DraftKings, FanDuel, bet365, PrizePicks or any other app. The Safe Bets model compares the prices, grades every leg, gives you a straight verdict, and tracks the bet here with the rest of yours.</div>`;
-  main.innerHTML = head + uploadPanel() + editor() + results();
+  main.innerHTML = head + uploadPanel() + '<div id="scHits"></div>' + editor() + results();
+  // the Parlay Wizard sits right under the slip reader: from the analysed slip, or straight from the legs as soon as they are read
+  try {
+    const el = main.querySelector('#scHits'), legs = st.slip && Array.isArray(st.slip.legs) ? st.slip.legs.filter(L => L && (L.pick || L.sel)) : [];
+    const rows = st.A ? st.A.rows.map(r => ({ src: r.src, g: r.g, key: r.key, label: r.label || r.text }))
+      : legs.map(L => { let m = {}; try { m = matchLeg(L) || {}; } catch (e) {} return { src: L, g: m.g, key: m.key, label: m.label || legText(L) }; });
+    if (el && SB.hitCheck) SB.hitCheck.mount(el, rows, { onKeep: keep => {   // "Keep only these legs": the most consistent slip
+      st.slip = Object.assign({}, st.A ? st.A.slip : st.slip, { legs: keep.map(L => Object.assign({}, L)) }); st.A = analyze(st.slip); st.simRes = null; st.take = ''; saveDraft(); rerender(); } });
+  } catch (e) { console.error(e); }
 }
 
 // ---------------- events ----------------

@@ -150,8 +150,10 @@ const mid = await page.evaluate(id => { const b = document.querySelector(`[data-
     inner: document.querySelectorAll(`[data-f2-simout="${id}"] [role="status"]`).length }; }, P0);
 check('the runs go in chunks (the page keeps responding while they run); the button is aria-disabled, not disabled, so keyboard focus stays on it', mid.done === false && mid.n < 500000 && mid.busy === 'true' && !mid.dis && mid.focus, JSON.stringify(mid));
 check('the runs are announced once from a polite live region on the card (not every 50,000-run step)', mid.live === 'status|polite|Running 500,000 runs…' && mid.inner === 0, JSON.stringify(mid));
+await page.waitForFunction(id => __f2.sims[id] && (__f2.sims[id].n > 0 || __f2.sims[id].done), P0, { timeout: 30000 });
+const simN0 = await page.evaluate(id => ({ s: (window.__f2simRef = __f2.sims[id]), n: __f2.sims[id].n }), P0).then(x => x.n);
 await page.keyboard.press('Enter');
-check('pressing the busy button again doesn\'t restart the runs', await page.evaluate(id => __f2.sims[id].n > 0, P0));
+check('pressing the busy button again doesn\'t restart the runs', await page.evaluate(([id, n0]) => __f2.sims[id] === window.__f2simRef && __f2.sims[id].n >= n0 && n0 > 0, [P0, simN0]), String(simN0));
 await page.waitForFunction(id => __f2.sims[id] && __f2.sims[id].done, P0, { timeout: 30000 });
 const endSim = await page.evaluate(id => { const b = document.querySelector(`[data-f2-sim="${id}"]`); return { focus: document.activeElement === b, busy: b.getAttribute('aria-disabled'), txt: b.textContent, live: document.querySelector(`[data-f2-simlive="${id}"]`).textContent }; }, P0);
 check('when the runs finish: focus still on the button, the result announced', endSim.focus && endSim.busy === 'false' && /Run again/.test(endSim.txt) && /^500,000 runs done: \d+\.\d% hit every leg \(our estimate \d+%\)\.$/.test(endSim.live), JSON.stringify(endSim));

@@ -68,8 +68,12 @@ const view = async (page, k) => { await page.evaluate(k => SB.goTab(k, {}), k); 
   await page.evaluate(() => SB.closeSheet()); await page.waitForTimeout(100);
   const add = await page.evaluate(() => { const g = SB.DATA.games.find(g => SB.openG(g) && SB.marketsFor(g).length); const m = SB.marketsFor(g)[0]; SB.toggleLeg(g.id, m.key); return { n: SB.slip.length, sheet: !!(document.getElementById('sheet') && document.getElementById('sheet').classList.contains('open')) }; });
   await page.evaluate(() => document.getElementById('slipbar') && document.getElementById('slipbar').click()); await page.waitForTimeout(200);
-  const sh = await page.evaluate(() => { const S = document.getElementById('sheet') || {}; return { txt: S.innerText || '', swaps: S.querySelectorAll ? S.querySelectorAll('[data-sub^="slip|"]').length : -1, save: !!document.getElementById('saveP') }; });
+  // the builder's own text, without the Parlay Wizard panel (wizard.js), whose correlated-leg suggestions are a paid part of its own
+  const sh = await page.evaluate(() => { const S = document.getElementById('sheet') || {}, W = document.getElementById('wzSlot');
+    const txt = (S.innerText || '').replace(W && W.innerText ? W.innerText : '\u0000', '');
+    return { txt, wiz: W ? W.innerText : '', swaps: S.querySelectorAll ? S.querySelectorAll('[data-sub^="slip|"]').length : -1, save: !!document.getElementById('saveP') }; });
   check('free: legs go on the slip and the slip opens (the builder is free), without the recommended-swap button', add.n === 1 && /Parlay builder/i.test(sh.txt) && !/part of Betting/.test(sh.txt) && sh.swaps === 0, JSON.stringify({ n: add.n, swaps: sh.swaps, txt: sh.txt.slice(0, 160) }));
+  check('free: the Parlay Wizard in the slip keeps its correlated-leg suggestions for paid plans', !sh.wiz || !/Find correlated legs/.test(sh.wiz), sh.wiz.slice(0, 200));
   // saving needs Fantasy: the slip sheet's Save and the builder's Save open the upsell and save nothing
   await page.evaluate(() => document.getElementById('saveP').click()); await page.waitForTimeout(200);
   const sv1 = await page.evaluate(() => ({ up: /Saved parlays start at Fantasy/.test((document.getElementById('sheet') || {}).innerText || ''), saved: JSON.parse(localStorage.getItem('fm2.saved') || '[]').length }));

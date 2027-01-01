@@ -9,6 +9,8 @@
        (SB.paywall.can('picks')).
      - LEG ANALYSIS sheet: why it's flagged (correlation, form, H2H, matchup, price), what removing it does to the chance and the
        odds, replacements, and Leg Research: Game Logs and Correlation (raw stat-by-stat table, Pearson r).
+   POLYMARKET LINES ONLY (Slip Check's Wizard builds, on by default): player legs only on lines Polymarket showed a price for in the
+   snapshot (polymarket.js pmLines), soccer only over / unders it prices; each leg shows its Polymarket price.
    DATA: season.json box scores only (SB.season(); NBA / NHL logs are each player's last 15 games, NFL / college every game; team
    results every game). No numbers are invented: a leg we can't find in the logs says so.
    HOOK: index.html's openSlip() emits 'slipsheet' {el, slip} after it draws; this module adds its panel under the Legs panel.
@@ -21,7 +23,7 @@ const SB = window.SB;
 if (!SB || !(SB.version >= 2) || !SB.engine || typeof SB.on !== 'function') { console.warn('wizard.js: window.SB v2 API not found'); return; }
 const E = SB.engine, esc = SB.esc, NK = E.nameKey;
 const pct = (p, d = 0) => (p * 100).toFixed(d) + '%';
-const ST = { tf: SB.store.get('wiz.tf', 'L10'), on: SB.store.get('wiz.on', true), gen: null, genFor: '', resTab: 'logs' };
+const ST = { tf: SB.store.get('wiz.tf', 'L10'), on: SB.store.get('wiz.on', true), pm: SB.store.get('wiz.pm', true), gen: null, genFor: '', resTab: 'logs' };
 const TFS = [['H2H', 'H2H'], ['L5', 'L5'], ['L10', 'L10'], ['L15', 'L15'], ['SZN', 'Season']];
 const TFN = { L5: 5, L10: 10, L15: 15, SZN: 1e9, H2H: 1e9 };
 const STATW = { pts: 'points', reb: 'rebounds', ast: 'assists', hpts: 'points', sog: 'shots on goal', sot: 'shots on target', g: 'goals', rec: 'receptions', ryd: 'rushing yards', recyd: 'receiving yards', pyd: 'passing yards' };
@@ -710,6 +712,12 @@ function bestHTML(rows, Rs) {
 // teammates on the same stat. Soccer adds game legs that pass the same test on both teams' results (both teams score, over/under,
 // double chance). Tickets: 5 · 10 · 15 · 20 legs, and the smallest ticket whose fair payout reaches 1000x.
 const AUTO = { busy: false, res: null, at: 0 };
+// "Polymarket lines only" (owner, 2027-01-01: Julian Champagnie 8+ rebounds showed no price on Polymarket, so it gave the slip nothing):
+// on by default, every player leg must be a line Polymarket showed a price for in our snapshot (polymarket.js pmLines); soccer keeps
+// only over / under legs whose total Polymarket prices (both teams to score and double chance can't be confirmed from the snapshot).
+const PMX = () => (window.__polymarket && window.__polymarket.PM && typeof window.__polymarket.pmLines === 'function' ? window.__polymarket : null);
+const pmLive = q => q && q.b != null && q.a != null && q.b > 0 && q.a < 1 && q.a > q.b && q.a - q.b <= 0.12;
+const cents = x => Math.round(x * 100) + '\u00a2';
 const isToday = g => { const d = new Date(g.start), n = new Date(); return d.toDateString() === n.toDateString() || (d - n > 0 && d - n < 12 * 3600e3); };   // owner: today's games only
 function soccerAuto(minP, maxP, minRate) {
   const out = [];
@@ -723,14 +731,19 @@ function soccerAuto(minP, maxP, minRate) {
       ['SC:tot:U:4.5', r => r[3] + r[4] < 4.5, 'Under 4.5 goals'], ['SC:tot:U:3.5', r => r[3] + r[4] < 3.5, 'Under 3.5 goals'],
       ['SC:dc:1X', r => r[2] === 1 ? r[3] >= r[4] : null, `${g.home.abbr} or draw`], ['SC:dc:X2', r => r[2] === 0 ? r[3] >= r[4] : null, `${g.away.abbr} or draw`]];
     let best = null;
+    const X = ST.pm ? PMX() : null, pgm = X && X.pgOf ? X.pgOf(g) : null;
+    if (X && !pgm) continue;  // a game Polymarket doesn't list
     for (const [key, f, lab] of C) {
+      let pmq = null;
+      if (X) { const m = /^SC:tot:([OU]):([\d.]+)$/.exec(key); if (!m) continue;
+        const t = (pgm.pg.totals || []).find(z => Math.abs(z.line - +m[2]) < 1e-6), q = t && (m[1] === 'O' ? t.over : t.under); if (!pmLive(q)) continue; pmq = q; }
       let p; try { p = SB.p1(g, key); } catch (e) { continue; }
       if (!(p >= 0.6)) continue;
       const hs = key === 'SC:dc:X2' ? [] : H.map(f).filter(x => x != null), as = key === 'SC:dc:1X' ? [] : A.map(f).filter(x => x != null);
       const all = [...hs, ...as], rate = all.filter(Boolean).length / all.length; if (all.length < 5 || rate < 0.7 || rate > 0.9) continue;
       const ch = 0.5 * p + 0.5 * (all.filter(Boolean).length + 1) / (all.length + 2); if (ch < minP || ch > maxP) continue;
       const s = { gid: g.id, key, p, ch, rate, n: all.length, h: all.filter(Boolean).length, label: (() => { try { return SB.legLabel({ gid: g.id, key }); } catch (e) { return lab; } })() || lab,
-        who: g.home.abbr + '-' + g.away.abbr, team: null, stat: key, sport: 'soccer', game: `${g.away.abbr} @ ${g.home.abbr}`, why: `${g.home.abbr} home ${hs.filter(Boolean).length}/${hs.length} · ${g.away.abbr} away ${as.filter(Boolean).length}/${as.length}` };
+        who: g.home.abbr + '-' + g.away.abbr, team: null, stat: key, sport: 'soccer', game: `${g.away.abbr} @ ${g.home.abbr}`, why: `${g.home.abbr} home ${hs.filter(Boolean).length}/${hs.length} · ${g.away.abbr} away ${as.filter(Boolean).length}/${as.length}`, pmq };
       s.score = ch + (1 - p) * 0.3;
       if (!best || s.score > best.score) best = s;
     }
@@ -739,13 +752,15 @@ function soccerAuto(minP, maxP, minRate) {
   return out;
 }
 function autoLegs(minP = 0.70, maxP = 0.85, minRate = 0.70, maxRate = 0.90) {   // owner: 70–85% hitters, nothing over 90%
-  const per = new Map();
+  const per = new Map(), PMa = ST.pm ? PMX() : null;
   for (const pl of (SB.DATA.players || [])) {
     if (pl.status !== 'active') continue;
     const g = SB.gameById(pl.gid); if (!g || !SB.openG(g) || !isToday(g)) continue;
     const X = idx(g.sport); if (!X) continue;
     const team = [g.home, g.away].find(t => t.abbr === pl.team); if (!team) continue;
     const code = teamCode(g.sport, team), cs = X.by.get(NK(pl.name)) || [], cand = cs.find(c => c.t === code) || cs[0]; if (!cand) continue;
+    let pmOk = null;  // Polymarket lines only: threshold -> its priced line
+    if (PMa) { const L = PMa.pmLines(g, pl.name, pl.stat); if (!L || !L.lines.length) continue; pmOk = new Map(L.lines.map(z => [z.n, z])); }
     const vals = [];
     for (const rr of cand.log || []) { const v = rowVal(g.sport, pl.stat, rr); if (v != null) vals.push({ d: rr[0], v }); }
     vals.sort((a, b) => (a.d < b.d ? 1 : -1));
@@ -754,6 +769,7 @@ function autoLegs(minP = 0.70, maxP = 0.85, minRate = 0.70, maxRate = 0.90) {   
     const top = Math.max(...w15.map(x => x.v)), avg = w15.reduce((s, x) => s + x.v, 0) / w15.length;
     const floorN = Math.max({ pts: 5, reb: 2, ast: 2, sog: 1, g: 1, hpts: 1, rec: 2, pyd: 100, ryd: 20, recyd: 20 }[pl.stat] || 1, Math.ceil(avg * 0.4));   // no "1+ assists" filler
     for (let n = floorN; n <= top; n++) {
+      if (pmOk && !pmOk.has(n)) continue;
       const key = `P:${pl.id}:${n}`; let p; try { p = SB.p1(g, key); } catch (e) { break; }
       if (!(p >= 0.5)) break;
       const h15 = w15.filter(x => x.v >= n).length, h10 = w10.filter(x => x.v >= n).length;
@@ -762,7 +778,7 @@ function autoLegs(minP = 0.70, maxP = 0.85, minRate = 0.70, maxRate = 0.90) {   
       if (ch < minP || ch > maxP) continue;
       const sd = Math.sqrt(w15.reduce((s, x) => s + (x.v - avg) ** 2, 0) / w15.length) || 1;
       best = { gid: pl.gid, key, p, ch, n, h: h15, nn: w15.length, h10, rate: h15 / w15.length, z: (avg - (n - 0.5)) / sd, who: NK(pl.name), team: pl.team, stat: pl.stat, sport: g.sport,
-        game: `${g.away.abbr} @ ${g.home.abbr}`, label: `${pl.name} ${n}+ ${STATW[pl.stat] || pl.stat}`, why: `${h15}/${w15.length} last 15 · ${h10}/${w10.length} last 10 · avg ${fmt1(avg)}` };
+        game: `${g.away.abbr} @ ${g.home.abbr}`, label: `${pl.name} ${n}+ ${STATW[pl.stat] || pl.stat}`, why: `${h15}/${w15.length} last 15 · ${h10}/${w10.length} last 10 · avg ${fmt1(avg)}`, pmq: pmOk ? pmOk.get(n).over : null };
     }
     if (best) { best.score = best.ch + 0.04 * Math.max(-1, Math.min(3, best.z)) + (1 - best.p) * 0.3; const o = per.get(best.who); if (!o || best.score > o.score) per.set(best.who, best); }
   }
@@ -791,21 +807,27 @@ function runAuto() {
   const big = ticket(pool, 0, 1000);
   AUTO.res = { pool, T, big, at: Date.now() };
 }
+function pmSwitch() {   // the "Polymarket lines only" switch and what it means right now
+  const X = PMX(), at = X && X.PM.updated ? new Date(X.PM.updated) : null;
+  const when = at && !isNaN(at) ? ` (snapshot ${at.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })})` : '';
+  return `<div class="wz-top" style="margin-top:6px"><div><b>Polymarket lines only</b><small>${!ST.pm ? 'Off: any line, including ones Polymarket shows no price for' : X ? `Only lines Polymarket showed a price for${esc(when)}` : 'Polymarket\'s prices didn\'t load, so legs aren\'t checked against it'}</small></div><button type="button" class="wz-sw" role="switch" aria-checked="${ST.pm}" aria-label="Polymarket lines only" data-hcpm="1"></button></div>`;
+}
 function autoHTML() {
   if (AUTO.busy) return `<div class="wz-ok">🤖 Scanning every player and game…</div>`;
-  if (!AUTO.res) return `<div class="wz-top" style="margin-top:4px"><div><b>🤖 Wizard builds</b><small>Parlays only from 70–85% legs that hit 70–90% of the time, up to 1000x</small></div><button type="button" class="wz-btn pri" data-hcauto="1">Build</button></div>`;
-  const { pool, T, big } = AUTO.res;
-  if (!pool.length) return `<div class="wz-ok" style="color:var(--mute)">🤖 No legs in today's games that haven't started pass the 70–85% test right now.</div>`;
+  if (!AUTO.res) return `<div class="wz-top" style="margin-top:4px"><div><b>🤖 Wizard builds</b><small>Parlays only from 70–85% legs that hit 70–90% of the time, up to 1000x</small></div><button type="button" class="wz-btn pri" data-hcauto="1">Build</button></div>${pmSwitch()}`;
+  const { pool, T, big } = AUTO.res, pmOn = ST.pm && PMX();
+  if (!pool.length) return `<div class="wz-ok" style="color:var(--mute)">🤖 No legs in today's games that haven't started pass the 70–85% test${pmOn ? ' on lines Polymarket prices' : ''} right now.${pmOn ? ' Turn off "Polymarket lines only" to see every line.' : ''}</div>${pmSwitch()}`;
   const card = (t, title, j) => `<div class="pc" style="margin-top:8px"><div class="pchead"><span class="pctitle">${esc(title)}</span><span class="mono" style="font-weight:800">${t.fair >= 100 ? Math.round(t.fair) : fmt1(t.fair)}x fair</span></div>
     <div class="note" style="margin:0 0 6px">Chance all ${t.legs.length} hit: Wizard <b>${pct(t.legs.reduce((s, L) => s * L.ch, 1), t.legs.reduce((s, L) => s * L.ch, 1) < 0.1 ? 1 : 0)}</b> · model <b>${pct(t.p, t.p < 0.1 ? 1 : 0)}</b>${t.p < 0.02 ? ' (a long shot, even with every leg strong)' : ''}.</div>
     ${(() => { let num = 0; const byG = new Map(); t.legs.forEach(L => { if (!byG.has(L.gid)) byG.set(L.gid, []); byG.get(L.gid).push(L); });   // game by game, like the slip
       return [...byG.entries()].sort((x, y) => String((SB.gameById(x[0]) || {}).start || '').localeCompare(String((SB.gameById(y[0]) || {}).start || ''))).map(([gid, Ls]) => { const g = SB.gameById(gid); return `<div class="wz-gh">${esc(g ? `${g.away.abbr} @ ${g.home.abbr} · ${SB.when(g)}` : Ls[0].game)}</div>` + Ls.map(L => { const i = num++; const r = L.nn ? L.h / L.nn : L.rate, col = r >= 0.7 ? '#2fd393' : r >= 0.55 ? 'var(--text)' : '#ff6b70';
-      return `<div class="wz-row" style="cursor:default"><span class="wz-n">${i + 1}</span><div class="wz-nm">${esc(L.label)}<small style="color:var(--mute)">${pct(L.ch)} chance${L.h10 != null ? ` · ${L.h10}/10 last 10` : ''}</small></div>
+      return `<div class="wz-row" style="cursor:default"><span class="wz-n">${i + 1}</span><div class="wz-nm">${esc(L.label)}<small style="color:var(--mute)">${pct(L.ch)} chance${L.h10 != null ? ` · ${L.h10}/10 last 10` : ''}${L.pmq && L.pmq.a != null ? ` · ${L.sport === 'soccer' ? '' : 'Yes '}${cents(L.pmq.a)} on Polymarket` : ''}</small></div>
         <div class="wz-hr"><b style="color:${col}">${pct(r)}</b>${L.nn ? `${L.h}/${L.nn} games` : `${L.h}/${L.n} games`}</div></div>`; }).join(''); }).join(''); })()}
     <button type="button" class="wz-btn pri" data-hcopen="${j}" style="width:100%;margin-top:8px">Open in builder</button></div>`;
   AUTO.list = [...T.map(t => t), ...(big ? [big] : [])];
   return `<div class="wz-gh" style="margin-top:10px">🤖 Wizard builds · today's games · ${pool.length} legs passed</div>
-    <div class="note" style="margin:0">Every leg: a Wizard chance of 70–85% (half the model, half his real hit rate), and it cleared the line in 70–90% of his last 15 games and at least 70% of the last 10 (soccer: last 10 home and away games). Nothing over 90%. The highest line that passes is used, one leg per player, no two teammates on the same stat.</div>
+    <div class="note" style="margin:0">Every leg: a Wizard chance of 70–85% (half the model, half his real hit rate), and it cleared the line in 70–90% of his last 15 games and at least 70% of the last 10 (soccer: last 10 home and away games). Nothing over 90%. The highest line that passes is used, one leg per player, no two teammates on the same stat.${pmOn ? ' Polymarket lines only: every leg is a line Polymarket showed a price for in our snapshot (soccer: over / under only, since both teams to score and double chance can\'t be confirmed from it). Offers change through the day, so check the Polymarket app before you buy.' : ''}</div>
+    ${pmSwitch()}
     ${T.map((t, j) => card(t, `${t.legs.length}-leg hitters`, j)).join('')}
     ${big ? card(big, big.reached ? `1000x ticket · ${big.legs.length} legs` : `Biggest ticket · ${big.legs.length} legs (1000x not reachable today)`, T.length) : ''}
     <div class="note">Honest math: a fair 1000x pays that much because it hits about 1 time in 1,000. Strong legs make it as safe as a 1000x can be, but no 1000x is close to guaranteed, and books pay less than fair.</div>
@@ -866,6 +888,7 @@ function bindHC(el, rows) {
   el.onclick = e => {
     const au = e.target.closest('[data-hcauto]'); if (au) { AUTO.busy = true; hcDraw(el, rows); setTimeout(() => { try { runAuto(); } catch (err) { console.error(err); AUTO.res = { pool: [], T: [], big: null }; } AUTO.busy = false; hcDraw(el, rows); }, 40); return; }
     const op = e.target.closest('[data-hcopen]'); if (op) { const t = (AUTO.list || [])[+op.dataset.hcopen]; if (t) { SB.setSlip(t.legs.map(L => ({ gid: L.gid, key: L.key }))); SB.toast(`${t.legs.length} legs in the builder`); try { SB.openSlip(); } catch (err) {} } return; }
+    const pm = e.target.closest('[data-hcpm]'); if (pm) { ST.pm = !ST.pm; SB.store.set('wiz.pm', ST.pm); if (AUTO.res) { try { runAuto(); } catch (err) { console.error(err); AUTO.res = { pool: [], T: [], big: null }; } } hcDraw(el, rows); return; }
     const kp = e.target.closest('[data-hckeep]'); if (kp) { if (HC.onKeep && HC.keep) HC.onKeep(HC.keep.slice()); return; }
     const tf = e.target.closest('[data-wztf]'); if (tf) { ST.tf = tf.dataset.wztf; SB.store.set('wiz.tf', ST.tf); hcDraw(el, rows); return; }
     const r = e.target.closest('[data-hc]'); if (r) { const i = +r.dataset.hc; HC.open.has(i) ? HC.open.delete(i) : HC.open.add(i); hcDraw(el, rows); }
@@ -874,5 +897,5 @@ function bindHC(el, rows) {
 }
 SB.hitCheck = { mount: hcDraw, resolve: hcResolve };
 
-window.__wizard = { resolve, candidates: (tf) => LAST ? candidates(LAST.slip, LAST.Rs, tf || ST.tf, null, 6) : [], history: tf => LAST ? history(LAST.Rs, tf || ST.tf) : null, state: ST };
+window.__wizard = { resolve, candidates: (tf) => LAST ? candidates(LAST.slip, LAST.Rs, tf || ST.tf, null, 6) : [], history: tf => LAST ? history(LAST.Rs, tf || ST.tf) : null, state: ST, autoLegs };
 })();

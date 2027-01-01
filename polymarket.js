@@ -111,6 +111,54 @@ function propKey(g, pr) {
   }
   return {};
 }
+// ---------------- can a player line be bought on Polymarket? (Slip Check and the Parlay Wizard) ----------------
+// The snapshot keeps a prop line only while it has a live two-sided quote (buy and sell offers within 12¢). A line that is missing
+// shows no price in the Polymarket app ("Yes –"): it can't be bought at a real price, so it adds risk to a slip and nothing to the
+// payout. NBA: every such line is kept, so a missing line is "no price". NFL / college: only a game's 40 busiest lines are kept, so
+// a missing line there is "not checked". Stats the snapshot doesn't carry (points + rebounds + assists, steals, goals...) are
+// "not checked" too. Everything is as of the snapshot's time: which lines have offers changes through the day.
+const PM_STAT = { pts: 'pts', reb: 'reb', ast: 'ast', '3pm': '3pm', rec: 'rec', recyd: 'recYds', ryd: 'rushYds', pyd: 'passYds',
+  recYds: 'recYds', rushYds: 'rushYds', passYds: 'passYds' };
+let PGBY = new Map(), PGBY_FOR = null;
+function pgOf(g) {  // the snapshot's game for a feed game: {pg, swap} or null
+  if (!PM || !g || !g.id) return null;
+  if (PGBY_FOR !== MATCH) { PGBY = new Map(); PGBY_FOR = MATCH; }
+  if (PGBY.has(g.id)) return PGBY.get(g.id);
+  let r = null;
+  for (const pg of PM.games || []) { if (pg.sport !== g.sport) continue; let m = null; try { m = matchOf(pg); } catch (e) { m = null; } if (m && m.g && m.g.id === g.id) { r = { pg, swap: !!m.swap }; break; } }
+  PGBY.set(g.id, r); return r;
+}
+function pmPlayer(pg, who) {  // the snapshot's spelling of the player named in this text, or null
+  const t = ' ' + nameKey(who) + ' ', names = [...new Set((pg.props || []).map(p => p.player))];
+  let best = null, bs = 0;
+  for (const n of names) { const k = nameKey(n); if (!k) continue; if (t.trim() === k) return n; if (k.includes(' ') && t.includes(' ' + k + ' ') && k.length > bs) { best = n; bs = k.length; } }
+  if (best) return best;
+  // a short form ("J. Champagnie", "Nic Claxton" for "Nicolas Claxton"): the last name, once in this game, and no other first name
+  const w = t.trim().split(' ').filter(Boolean);
+  const c = names.filter(n => { const ks = nameKey(n).split(' '), last = ks[ks.length - 1], i = w.indexOf(last); if (ks.length < 2 || i < 0) return false;
+    const prev = i > 0 ? w[i - 1] : ''; return prev.length < 2 || ks[0].startsWith(prev) || prev.startsWith(ks[0]); });
+  return c.length === 1 ? c[0] : null;
+}
+function pmLines(g, who, stat) {  // {pg, player, lines: [{line, n, over, under}] low to high, each with a live quote} or null (game not in the snapshot)
+  const s = PM_STAT[stat] || stat, m = pgOf(g); if (!m) return null;
+  const player = pmPlayer(m.pg, who);
+  const lines = player ? (m.pg.props || []).filter(p => p.stat === s && p.player === player && p.line != null && live(p.over))
+    .map(p => ({ line: p.line, n: Math.floor(p.line) + 1, over: p.over, under: p.under })).sort((a, b) => a.line - b.line) : [];
+  return { pg: m.pg, player, lines };
+}
+// state: ok (this exact line has a price) | noprice (NBA: not this line, other lines listed) | noplayer (NBA: no priced line of this stat
+// for him) | unknown (NFL / college: not among the lines kept) | nogame | unsupported (a stat the snapshot doesn't carry) | nodata
+function propCheck(g, who, stat, line, side) {
+  if (!PM) return { state: 'nodata' };
+  const asOf = PM.updated || null, s = PM_STAT[stat];
+  if (!s) return { state: 'unsupported', asOf };
+  const L = pmLines(g, who, s); if (!L) return { state: 'nogame', asOf };
+  const full = g.sport === 'nba', hit = line == null ? null : L.lines.find(x => Math.abs(x.line - line) < 1e-6);
+  const base = { asOf, stale: !!L.pg.stale, seen: L.pg.seen || null, player: L.player, lines: L.lines, full, stat: s };
+  if (hit) { const q = side === 'U' ? hit.under : hit.over; if (q && q.a != null) return { ...base, state: 'ok', hit, q }; }
+  if (!full) return { ...base, state: 'unknown' };
+  return { ...base, state: L.lines.length ? 'noprice' : 'noplayer' };
+}
 function games(sp, win) {
   const now = Date.now(), H = (WINS.find(w => w[0] === win) || WINS[0])[2];
   return ((PM && PM.games) || []).filter(pg => { const t = Date.parse(pg.start); return t > now && t - now <= H * 3600e3 && (sp === 'all' || pg.sport === sp); });
@@ -283,5 +331,5 @@ document.head.appendChild(css);
 const TAB = { key: 'polymarket', label: '🟣 Polymarket', after: 'lottos', render };
 SB.registerTab(TAB);
 SB.on('data', () => { MATCH = new Map(); load(); setTimeout(() => { if (!document.querySelector('#tabs [data-t="polymarket"]')) SB.registerTab(TAB); }, 0); });
-window.__polymarket = { get PM() { return PM; }, get LOAD() { return LOAD; }, matchOf, rowsFor, games, simulate, pickByGame, isValue, MIN_EV };
+window.__polymarket = { get PM() { return PM; }, get LOAD() { return LOAD; }, matchOf, rowsFor, games, simulate, pickByGame, isValue, MIN_EV, pgOf, pmLines, propCheck };
 })();

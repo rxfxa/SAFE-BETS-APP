@@ -15,6 +15,9 @@
    A push (whole-number line landing exactly) is excluded: chance = P(win) / (1 - P(push)).
    Player lines map to "P:<id>:<n>" / "U:<id>:<line>" (props.json) or "L:<team>-<slug>:<n>" (lottos.js, NBA points).
    Legs we can't price are kept as "X:<text>" (graded by hand in My Parlays).
+   POLYMARKET SLIPS (book Polymarket or odds in ¢): every player leg is checked against the Polymarket snapshot (polymarket.js
+   propCheck). A line with no price there is flagged in the Polymarket check, the verdict and the reasons, and recommended changes
+   offer only lines Polymarket prices. Model chances don't change.
 */
 (function () {
 'use strict';
@@ -341,6 +344,70 @@ function jointFor(rows) { // model chance that all matched legs hit, with same-g
   }
   return { p, groups };
 }
+// ---------------- Polymarket: can each player leg be bought there? (owner, 2027-01-01) ----------------
+// A Polymarket slip (the book read or typed as Polymarket, or odds printed in ¢) gets every player leg checked against the Polymarket
+// snapshot (polymarket.js propCheck). A line with no price there (the app shows "Yes –", e.g. Julian Champagnie 8+ rebounds on Jan 1)
+// can't be bought at a real price, so it adds risk and nothing to the payout: the verdict, the reasons and the recommended changes say
+// so, and the changes offer only lines Polymarket prices. Model chances are unchanged: this is only about what can be bought.
+const PM_MK = { player_points: 'pts', player_rebounds: 'reb', player_assists: 'ast', receptions: 'rec', passing_yards: 'passYds', rushing_yards: 'rushYds', receiving_yards: 'recYds' };
+const PM_WORD = { pts: 'points', reb: 'rebounds', ast: 'assists', '3pm': 'threes', rec: 'receptions', passYds: 'passing yards', rushYds: 'rushing yards', recYds: 'receiving yards' };
+const PMX = () => window.__polymarket || null;
+const isPMslip = slip => !!slip && (/polymarket/i.test(String(slip.book || '')) || (slip.legs || []).some(L => /¢\s*$/.test(String((L && L.odds) || ''))));
+const cents = x => Math.round(x * 100) + '¢';
+const pmTime = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }); };
+function pmStatOf(L) {  // the snapshot's stat for a player leg, '' for a player stat it doesn't carry, null for a game leg
+  const mk = L && L.market;
+  if (PM_MK[mk]) return PM_MK[mk];
+  if (mk === 'player_other') return /\b(threes?|3-?pt|3-?pointers?|3pm)\b/i.test(`${L.pick} ${L.sel || ''}`) ? '3pm' : '';
+  return COMBO.has(mk) || mk === 'anytime_td' ? '' : null;
+}
+function pmSideLine(L) {  // over / under and the Polymarket line: its player lines are all x.5, so "8+" (or a whole number) is O/U 7.5
+  let side = /^under$/i.test(L.side) ? 'U' : /^over$/i.test(L.side) ? 'O' : null, line = num(L.line);
+  ({ side, line } = plusLine(L, side, line));
+  if (line == null) { const m = /(\d+(?:\.\d+)?)\s*\+(?!\d)/.exec(`${L.pick} ${L.sel || ''}`); if (m) line = parseFloat(m[1]); }
+  if (line != null && Number.isInteger(line)) line -= 0.5;
+  return { side: side || 'O', line };
+}
+function pmCheckRow(r) {
+  const s = pmStatOf(r.src); if (s === null) return null;
+  if (s === '') return { state: 'unsupported' };
+  const X = PMX(); if (!X || typeof X.propCheck !== 'function') return { state: 'nodata' };
+  if (!r.g || isStub(r.g)) return { state: 'nogame' };
+  const { side, line } = pmSideLine(r.src);
+  return { ...X.propCheck(r.g, `${str(r.src.pick)} ${str(r.src.sel)}`, s, line, side), side, line, stat: s };
+}
+const pmBadState = c => !!c && (c.state === 'noprice' || c.state === 'noplayer');
+function pmText(c) {  // {ok: true | false | null (not checked), t}
+  const w = PM_WORD[c.stat] || '', n = c.line != null ? Math.floor(c.line) + 1 : null;
+  const what = `${c.side === 'U' ? 'No on ' : ''}${n != null ? n + '+ ' : ''}${w}`.trim();
+  const priced = (c.lines || []).map(l => `${l.n}+ (Yes ${cents(l.over.a)})`);
+  const when = c.stale ? ' (its last prices before tip-off)' : '';
+  switch (c.state) {
+    case 'ok': return { ok: true, t: `On Polymarket: ${c.side === 'U' ? 'No' : 'Yes'} ${cents(c.q.a)} to buy${c.player ? `, ${c.player} ${what}` : ''}${when}` };
+    case 'noprice': return { ok: false, t: `No price on Polymarket for ${c.player} ${what}${when}: it can't be bought at a real price, so it adds risk and nothing to the payout. His ${w} lines with a price: ${priced.slice(0, 5).join(', ')}` };
+    case 'noplayer': return { ok: false, t: `Polymarket has no priced ${w} line for this player in this game${when}, so this leg can't be bought there at a real price` };
+    case 'unknown': return { ok: null, t: 'Not checked: our snapshot keeps only the 40 busiest Polymarket lines a game for this sport, and this one isn\'t among them' };
+    case 'nogame': return { ok: null, t: 'Not checked: this game isn\'t in our Polymarket snapshot' };
+    case 'unsupported': return { ok: null, t: 'Not checked: our Polymarket snapshot has NBA points, rebounds, assists and threes and NFL yards and receptions only' };
+    default: return { ok: null, t: 'Not checked: Polymarket\'s prices didn\'t load' };
+  }
+}
+function pmAltP(r, line, side) {  // our chance for the same player at another Polymarket line, or null
+  const n = Math.floor(line) + 1, k = String(r.key || ''), m = /^([PU]):(.+):([^:]+)$/.exec(k);
+  let key = null;
+  if (m) key = side === 'U' ? `U:${m[2]}:${line}` : `P:${m[2]}:${n}`;
+  else if (/^L:/.test(k) && side !== 'U') key = k.replace(/:\d+$/, ':' + n);
+  if (key) { try { const p = SB.p1(r.g, key); return p > 0 && p < 1 ? p : null; } catch (e) { return null; } }
+  if (r.model) { const pm = playerModel(r); if (pm && !pm.td) { const o = overChance(n, pm); return side === 'U' ? 1 - o : o; } }
+  return null;
+}
+function pmHTML(A) {
+  const rows = A.pm ? A.rows.filter(r => r.pmc) : []; if (!rows.length) return '';
+  const X = PMX(), at = X && X.PM && X.PM.updated ? pmTime(X.PM.updated) : '', bad = rows.filter(r => pmBadState(r.pmc)).length;
+  return `<h2>Polymarket check <small>can each player leg be bought there?</small></h2><div class="pc sc-pm">${rows.map(r => { const x = pmText(r.pmc);
+    return `<div class="sc-pmrow"><b>${esc(r.label || r.text)}</b><span class="${x.ok ? 'sc-pos' : x.ok === false ? 'sc-neg' : ''}">${x.ok ? '✓ ' : x.ok === false ? '✗ ' : ''}${esc(x.t)}</span></div>`; }).join('')}
+    <div class="note">${bad ? `${bad} of ${rows.length} player leg${rows.length === 1 ? '' : 's'} ${bad === 1 ? 'has' : 'have'} no price on Polymarket. ` : ''}From our Polymarket snapshot${at ? ` taken ${esc(at)}` : ''}. A line shows a price there only while buy and sell offers are close, and that changes through the day, so check the Polymarket app before you buy.</div></div>`;
+}
 function analyze(slip) {
   slip = JSON.parse(JSON.stringify(slip));  // the slip as submitted: a data refresh re-runs this copy, never edits typed since
   // a priced leg keeps only a note about where its price came from, never an old "not priced" message
@@ -384,11 +451,17 @@ function analyze(slip) {
   const long = M.length && J.p < 0.1;
   const weakest = M.length ? M.reduce((b, r) => (r.p < b.p ? r : b), M[0]) : null;
   const corr = J.groups.filter(G => G.rows.length > 1).map(G => ({ g: G.g, ratio: G.indep > 0 ? G.p / G.indep : 1, n: G.rows.length, free: G.free }));
-  return { rows, M, U, p: J.p, indep, groups: J.groups, bookTot, decCmp, full, ev, verdict, tone, long, weakest, corr, stake: slip.stake > 0 ? slip.stake : null, slip };
+  const pm = isPMslip(slip); if (pm) for (const r of rows) r.pmc = pmCheckRow(r);
+  const pmBad = pm ? rows.filter(r => pmBadState(r.pmc)) : [];
+  return { rows, M, U, p: J.p, indep, groups: J.groups, bookTot, decCmp, full, ev, verdict, tone, long, weakest, corr, stake: slip.stake > 0 ? slip.stake : null, slip, pm, pmBad };
 }
 const legText = L => [L.pick, L.side, L.line != null && L.line !== '' ? L.line : '', COMBO.has(L.market) ? marketName(L.market) : '', L.event ? `(${L.event})` : ''].filter(Boolean).join(' ').trim() || 'Leg';
 const marketName = id => (MARKETS.find(m => m[0] === id) || [, 'Other'])[1];
 function opinion(A) {
+  const s = opinion0(A), b = A.pmBad || []; if (!b.length) return s;
+  return `${s} ${b.length === 1 ? `${b[0].label || b[0].text} has` : `${b.length} legs have`} no price on Polymarket right now, so ${b.length === 1 ? 'it' : 'they'} can't be bought there at a real price (see the Polymarket check).`;
+}
+function opinion0(A) {
   if (!A.M.length) return 'We can\'t match any of these legs to games we price, so there is no honest number to give. Fix the team or player names below, or check that the games are on the board.';
   const hit = `It hits about ${pctS(A.p)} of the time in our model (fair ${SB.fmtOdds(A.p)})`;
   const part = A.full ? '' : ` That covers ${A.M.length} of ${A.rows.length} legs; the rest we can't price.`;
@@ -401,6 +474,8 @@ function opinion(A) {
 }
 function reasons(A) {
   const can = [], not = [];
+  for (const r of A.pmBad || []) not.push(`${r.label || r.text}: no price on Polymarket for this line, so it adds risk and nothing to the payout`);
+  { const C = A.pm ? A.rows.filter(r => r.pmc && r.pmc.state !== 'unsupported') : []; if (C.length && C.every(r => r.pmc.state === 'ok')) can.push(`Every player leg has a price on Polymarket (in our snapshot)`); }
   for (const r of A.M) {
     if (r.p >= 0.6) can.push(`${r.label}: ${pctS(r.p, 0)} in our model`);
     if (r.edge != null && r.edge >= 0.03) can.push(`${r.label} is priced better than fair (${signPct(r.edge)} edge)`);
@@ -480,7 +555,7 @@ async function claudeTake() {
   if (!sampleFn || !st.A || !st.A.M.length || st.takeState === 'busy') return;
   const A = st.A, facts = {
     book: A.slip.book || null, legs: A.rows.map(r => ({ leg: r.status === 'matched' ? r.label : r.text, modelHitChance: r.status === 'matched' ? +r.p.toFixed(3) : null,
-      bookOdds: r.src.odds || null, edgeVsFair: r.edge == null ? null : +r.edge.toFixed(3), injuries: r.inj || null, priced: r.status === 'matched' })),
+      bookOdds: r.src.odds || null, edgeVsFair: r.edge == null ? null : +r.edge.toFixed(3), injuries: r.inj || null, priced: r.status === 'matched', ...(r.pmc ? { polymarket: pmText(r.pmc).t } : {}) })),
     parlayModelHitChance: +A.p.toFixed(4), fairOdds: SB.fmtOdds(A.p), bookPays: A.decCmp ? SB.fmtPrice(A.decCmp) : null,
     expectedValuePerDollar: A.ev == null ? null : +A.ev.toFixed(3), verdict: A.verdict, weakestLeg: A.weakest ? A.weakest.label : null };
   const prompt = `You are a blunt, honest sports-betting analyst. Using ONLY the numbers below from the Safe Bets model (do not add any stats, injuries, form or facts that are not listed), give a direct opinion on this bet slip in 3 to 4 short sentences: is it worth betting at this price, the main reason it can win, the main reason it can lose, and the price to wait for. Plain words, no hype, no guarantees, no emojis.\n\n${JSON.stringify(facts)}`;
@@ -692,15 +767,22 @@ function simBlock(A) {
 const Z65 = -0.3853;  // a line the player clears about two times in three sits 0.385 standard deviations under his expected output
 const overChance = (N, pm) => 1 - 0.5 * (1 + erf(((N - 0.5) - pm.mean) / Math.max(1e-6, pm.sd) / Math.SQRT2));  // P(at least N)
 const safeLine = pm => { const t = pm.mean + Z65 * pm.sd; return t >= 20 ? Math.floor(t / 5) * 5 : Math.floor(t); };  // books post 5s
-function replacementFor(r, onSlip) {
+function replacementFor(r, onSlip, pmOn) {
   if (!PS || !PS.players || !r.g || /^fallback-/.test(r.g.id)) return null;
   let best = null;
   for (const [name, p] of Object.entries(PS.players)) {
     if (onSlip.has(name) || (p.team !== r.g.home.abbr && p.team !== r.g.away.abbr)) continue;
     const pm = playerModel({ src: { pick: name, market: p.stat }, g: r.g, key: `B:${p.stat}:O:0:x` }); if (!pm) continue;
     let text, pp;
-    if (pm.td) { pp = 1 - Math.exp(-pm.mean); text = `${name} anytime touchdown`; }
-    else { const N = safeLine(pm); if (N < 1) continue; pp = overChance(N, pm); text = `${name} ${N}+ ${marketName(p.stat).toLowerCase()}`; }
+    if (pm.td) { if (pmOn) continue; pp = 1 - Math.exp(-pm.mean); text = `${name} anytime touchdown`; }  // no touchdown lines in the Polymarket snapshot
+    else {
+      let N = safeLine(pm); if (N < 1) continue;
+      if (pmOn) {  // a Polymarket slip: the highest line Polymarket prices at or under the safe line
+        const X = PMX(), L = X && X.pmLines && PM_MK[p.stat] ? X.pmLines(r.g, name, PM_MK[p.stat]) : null;
+        const l = L ? L.lines.filter(x => x.n <= N).pop() : null; if (!l) continue;
+        N = l.n; pp = overChance(N, pm); text = `${name} ${N}+ ${marketName(p.stat).toLowerCase()} (Yes ${cents(l.over.a)} on Polymarket)`;
+      } else { pp = overChance(N, pm); text = `${name} ${N}+ ${marketName(p.stat).toLowerCase()}`; }
+    }
     if (pp > r.p && (!best || pp > best.p)) best = { text, p: pp };
   }
   return best;
@@ -708,16 +790,29 @@ function replacementFor(r, onSlip) {
 // Every "slip ≈" is our estimate for the changed slip: the other legs priced together exactly as above (same-game links kept),
 // times the new leg on its own (a player leg is counted as unrelated, as in the estimate). Never mixed with the simulation's rate,
 // whose legs are modelled differently, so a removed leg can't give more than the legs that are left.
+// A Polymarket slip: a leg with no Polymarket price always gets changes, and every line offered is one Polymarket prices.
 function recommendations(A) {
-  const base = A.p;
+  const base = A.p, pmOn = !!A.pm;
   const onSlip = new Set(A.M.map(r => { const h = psPlayer(str(r.src && r.src.pick)); return h ? h[0] : null; }).filter(Boolean));
   const out = [];
-  for (const r of A.M.slice().sort((a, b) => a.p - b.p)) {
-    if (r.p >= 0.6) continue;  // a leg at 60%+ is left alone
+  for (const r of A.M.slice().sort((a, b) => (pmBadState(b.pmc) - pmBadState(a.pmc)) || a.p - b.p)) {
+    const bad = pmOn && pmBadState(r.pmc);
+    if (r.p >= 0.6 && !bad) continue;  // a leg at 60%+ is left alone, unless Polymarket can't sell it
     const rest = A.M.length > 1 ? jointFor(A.M.filter(x => x !== r)).p : 1;
-    const rec = { label: r.label, p: r.p, opts: [] }, pm = /^B:/.test(r.key) && r.g && r.model ? playerModel(r) : null;
-    if (pm && !pm.td && pm.over) { const N = safeLine(pm); if (N >= 1 && N - 0.5 < pm.line) { const pn = overChance(N, pm); rec.opts.push({ kind: 'lower', text: `Lower to ${N}+`, p: pn, slip: Math.min(1, rest * pn) }); } }
-    const rep = replacementFor(r, onSlip);
+    const rec = { label: r.label, p: r.p, opts: [], pmBad: bad }, pm = /^B:/.test(r.key) && r.g && r.model ? playerModel(r) : null;
+    if (pmOn) {
+      // lines Polymarket prices for this player: the nearest easier one, and for a leg with no price the nearest harder one too
+      const c = r.pmc, Ls = (c && c.lines) || [], cur = c && c.line;
+      if (Ls.length && cur != null) {
+        const U = c.side === 'U', alts = Ls.filter(l => Math.abs(l.line - cur) > 1e-6).map(l => ({ l, p: pmAltP(r, l.line, c.side) })).filter(x => x.p != null);
+        const near = (a, b) => Math.abs(a.l.line - cur) - Math.abs(b.l.line - cur);
+        const easier = alts.filter(x => (U ? x.l.line > cur : x.l.line < cur)).sort(near)[0];
+        const harder = bad ? alts.filter(x => (U ? x.l.line < cur : x.l.line > cur)).sort(near)[0] : null;
+        for (const x of [easier, harder]) if (x) { const q = U ? x.l.under : x.l.over;
+          rec.opts.push({ kind: 'lower', text: `${x === easier ? (U ? 'Raise' : 'Lower') : 'Switch'} to ${U ? 'No on ' : ''}${x.l.n}+ (${U ? 'No' : 'Yes'} ${q && q.a != null ? cents(q.a) : '—'} on Polymarket)`, p: x.p, slip: Math.min(1, rest * x.p) }); }
+      }
+    } else if (pm && !pm.td && pm.over) { const N = safeLine(pm); if (N >= 1 && N - 0.5 < pm.line) { const pn = overChance(N, pm); rec.opts.push({ kind: 'lower', text: `Lower to ${N}+`, p: pn, slip: Math.min(1, rest * pn) }); } }
+    const rep = replacementFor(r, onSlip, pmOn);
     if (rep) rec.opts.push({ kind: 'replace', text: `Replace with ${rep.text}`, p: rep.p, slip: Math.min(1, rest * rep.p) });
     if (A.M.length > 1) rec.opts.push({ kind: 'remove', text: 'Remove this leg', p: null, slip: Math.min(1, rest) });
     if (rec.opts.length) out.push(rec);
@@ -726,7 +821,7 @@ function recommendations(A) {
 }
 function recHTML(A) {
   const R = recommendations(A); if (!R.items.length) return '';
-  return `<h2>Recommended changes <small>weakest legs first</small></h2><div class="pc sc-rec">${R.items.map(it => `<div class="sc-tr"><span><b>${esc(it.label)}</b><small>now ${pctS(it.p, 0)} to hit</small></span></div>
+  return `<h2>Recommended changes <small>weakest legs first</small></h2><div class="pc sc-rec">${R.items.map(it => `<div class="sc-tr"><span><b>${esc(it.label)}</b><small>now ${pctS(it.p, 0)} to hit${it.pmBad ? ' · <span class="sc-neg">no price on Polymarket</span>' : ''}</small></span></div>
     ${it.opts.map(o => `<div class="kv ${o.kind === 'remove' ? '' : 'kpos'}"><span>${esc(o.text)}${o.p != null ? ` · ${pctS(o.p, 0)} to hit` : ''}</span><b>slip ≈ ${pctS(o.slip, 1)}</b></div>`).join('')}`).join('')}
     <div class="note">Slip chances are our model's estimate (now ${pctS(R.base, 2)}), changing one leg at a time, so they line up with the compare table, not the simulation. Lowering or removing a leg also lowers the payout: the book reprices the slip.</div></div>`;
 }
@@ -774,7 +869,7 @@ function results() {
     <button class="btn ghost" data-sc-build ${bl.length ? '' : 'disabled'}>Open in builder</button>
     ${document.querySelector('#tabs [data-t="sim"]') && bl.length ? '<button class="btn ghost" data-sc-sim>Open in game simulator</button>' : ''}</div>
     <div class="note">Track saves the whole slip to My Parlays with ${A.slip.book ? esc(A.slip.book) + "'s" : 'the book\'s'} odds and your stake. Legs we price grade themselves when games finish; the others get ✓ / ✗ buttons. My Parlays is saved on this device.</div></div>`;
-  return cmp + simBlock(A) + recHTML(A) + verdict + legsA + injuryWorry(A) + why + act;
+  return pmHTML(A) + cmp + simBlock(A) + recHTML(A) + verdict + legsA + injuryWorry(A) + why + act;
 }
 // ---------------- injury worry: who is out or doubtful in the games on this slip ----------------
 function injuryWorry(A) {
@@ -864,6 +959,12 @@ SB.on('data', () => { if (st.A && st.A.slip) { st.A = analyze(st.A.slip); rerend
 const css = document.createElement('style');
 css.textContent = `
 .sc-lead{margin:-4px 2px 12px}
+.sc-pmrow{display:grid;gap:2px;padding:8px 0;border-bottom:1px solid var(--edge)}
+.sc-pmrow:last-of-type{border-bottom:0}
+.sc-pmrow span{font-size:13px;color:var(--mute)}
+.sc-pmrow span.sc-pos,.sc-pmrow span.sc-neg{font-weight:600}
+.sc-pmrow span.sc-pos{color:#2fd393}
+.sc-pmrow span.sc-neg{color:#ff6b70}
 .sc-up{display:grid;gap:12px}
 .sc-drop{position:relative;display:grid;place-items:center;gap:6px;text-align:center;min-height:150px;padding:18px;border:1.5px dashed var(--edge);border-radius:8px;background:var(--card-hi);cursor:pointer;color:var(--mute)}
 .sc-drop:hover,.sc-drop.over{border-color:var(--glow);background:var(--bluebg)}
@@ -912,5 +1013,5 @@ document.head.appendChild(css);
 const TAB = { key: 'slipcheck', label: '📸 Slip Check', after: 'mine', render };
 SB.registerTab(TAB);
 SB.on('data', () => setTimeout(() => { if (!document.querySelector('#tabs [data-t="slipcheck"]')) SB.registerTab(TAB); }, 0));
-window.__slipcheck = { analyze, matchLeg, cleanSlip, bookDec, scProb, scCore, opinion, reasons, injuryWorry, simulateSlip, playerProb, recommendations, sigOf, results, setPlayerStats: d => { PS = d; }, PROMPT, get state() { return st; }, get ai() { return aiState; } };
+window.__slipcheck = { analyze, matchLeg, cleanSlip, bookDec, scProb, scCore, opinion, reasons, injuryWorry, simulateSlip, playerProb, recommendations, sigOf, results, pmHTML, pmText, setPlayerStats: d => { PS = d; }, PROMPT, get state() { return st; }, get ai() { return aiState; } };
 })();
